@@ -32,7 +32,7 @@ jobs:
       id-token: write
       attestations: write
       security-events: write
-    uses: rknightion/.github/.github/workflows/container-publish.yml@a6e7f83c8fd233841120fc14c0412124a445c306 # v1.35.0
+    uses: rknightion/.github/.github/workflows/container-publish.yml@8ee9be1be539d2bd30aa56cf311fc844743a1608 # v1.35.4
     with:
       release-tag: ${{ inputs.release_tag }}
       # Gate only on findings that have a fix available for the scanned distribution.
