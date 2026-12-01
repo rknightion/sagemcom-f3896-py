@@ -5,7 +5,7 @@ WORKDIR /usr/src/app
 COPY pyproject.toml README.md uv.lock ./
 COPY sagemcom_f3896_client/ sagemcom_f3896_client/
 
-COPY --from=ghcr.io/astral-sh/uv:0.13.11@sha256:1ea230654c80de5037be1cee4885211349a1cbae3606d4d69c9bd975783759e1 /uv /usr/local/bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.13.12@sha256:9a080616fc96583cc7014041433121eec66b0e00d255a25b4d9ba81397716fbb /uv /usr/local/bin/uv
 
 RUN uv sync --frozen --no-dev --no-editable --no-managed-python --python 3.15
 
