@@ -6,7 +6,7 @@ default:
 
 # install dependencies into .venv (idempotent)
 setup:
-    uv sync --all-groups
+    uv sync --locked --all-groups
 
 # prepare the locked development environment for Cursor Cloud
 [group('dev')]
@@ -16,29 +16,34 @@ cloud-bootstrap:
 # format source in place
 [group('check')]
 fmt:
-    uv run ruff format .
+    uv run --locked ruff format .
 
 # verify formatting (source + justfile), never mutates
 [group('check')]
 fmt-check:
-    uv run ruff format --check .
+    uv run --locked ruff format --check .
     just --fmt --check
 
 # lint with ruff
 [group('check')]
 [no-exit-message]
 lint output_format="":
-    uv run ruff check {{ if output_format == "" { "" } else { "--output-format=" + output_format } }} .
+    uv run --locked ruff check {{ if output_format == "" { "" } else { "--output-format=" + output_format } }} .
+
+# check types with ty
+[group('check')]
+typecheck:
+    uv run --locked ty check
 
 # run the test suite (integration tests skip without MODEM_PASSWORD)
 [group('check')]
 [no-exit-message]
 test filter="":
-    uv run pytest --cov sagemcom_f3896_client --cov-report html --cov-report xml -qq -o console_output_style=count -p no:sugar {{ if filter == "" { "" } else { "-k " + filter } }} tests
+    uv run --locked pytest --cov sagemcom_f3896_client --cov-report html --cov-report xml -qq -o console_output_style=count -p no:sugar {{ if filter == "" { "" } else { "-k " + filter } }} tests
 
 # run every gate that only needs the language toolchain
 [group('check')]
-check: fmt-check lint test build
+check: fmt-check lint typecheck test build
 
 # build the sdist+wheel into dist/
 [group('build')]

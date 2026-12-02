@@ -5,7 +5,7 @@ import time
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
-from typing import Any, Literal
+from typing import Literal
 
 import aiohttp
 
@@ -57,7 +57,7 @@ class SagemcomModemSessionClient:
     __session: aiohttp.ClientSession
     base_url: str
     password: str
-    authorization: Any | None = None
+    authorization: UserAuthorisationResult | None = None
 
     __login_semaphore = asyncio.Semaphore(1)
 
@@ -86,7 +86,7 @@ class SagemcomModemSessionClient:
     #        except Exception as e:
     #            raise LoginFailedException(f"Failed to login to modem at {self.base_url}") from e
 
-    async def _login(self) -> None:
+    async def _login(self) -> UserAuthorisationResult:
         # DEBUG: See what password is being sent (Careful: this shows in logs!)
         LOG.debug(
             "Attempting login at %s with password length: %s",
@@ -109,8 +109,10 @@ class SagemcomModemSessionClient:
 
                 assert res.status in (200, 201, 204), f"Login failed with {res.status}"
                 body = await res.json()
-                self.authorization = UserAuthorisationResult.build(body)
+                authorization = UserAuthorisationResult.build(body)
+                self.authorization = authorization
                 LOG.debug("Login successful, token acquired.")
+                return authorization
         except Exception as e:
             # DEBUG: More descriptive error
             LOG.error("Login CRASHED. URL: %s, Error: %s", self.base_url, str(e))
@@ -150,7 +152,7 @@ class SagemcomModemSessionClient:
     @asynccontextmanager
     async def __request(
         self,
-        method: Literal["GET", "POST"],
+        method: Literal["GET", "POST", "DELETE"],
         path: str,
         json: object | None = None,
         raise_for_status: bool = True,
@@ -161,12 +163,14 @@ class SagemcomModemSessionClient:
 
         headers = self.__headers()
         if not disable_auth and requires_auth(path):
-            if not self.authorization:
+            authorization = self.authorization
+            if authorization is None:
                 async with self.__login_semaphore:
-                    if not self.authorization:
+                    authorization = self.authorization
+                    if authorization is None:
                         LOG.debug("logging in because '%s' requires authentication", path)
-                        await self._login()
-            headers["Authorization"] = f"Bearer {self.authorization.token}"
+                        authorization = await self._login()
+            headers["Authorization"] = f"Bearer {authorization.token}"
 
         if json:
             headers["Content-Type"] = "application/json"
@@ -268,11 +272,11 @@ class SagemcomModemSessionClient:
 class SagemcomModemClient:
     base_url: str
     password: str
-    timeout: int
+    timeout: float
     session: ContextVar[aiohttp.ClientSession] = ContextVar("session")
     client: ContextVar[SagemcomModemSessionClient] = ContextVar("client")
 
-    def __init__(self, base_url: str, password: str, timeout: int = 15) -> None:
+    def __init__(self, base_url: str, password: str, timeout: float = 15) -> None:
         self.base_url = base_url
         self.password = password
         self.timeout = timeout

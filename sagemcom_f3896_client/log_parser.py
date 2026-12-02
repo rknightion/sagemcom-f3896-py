@@ -25,7 +25,7 @@ class CMStatusMessageOFDM:
     """
 
     channel_id: int
-    ds_id: str | None
+    ds_id: int | None
     profile: int
     event_code: int
 

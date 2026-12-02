@@ -1,8 +1,7 @@
-from sagemcom_f3896_client.log_parser import ParsedMessage
 from sagemcom_f3896_client.models import EventLogItem
 
 
-def format_log_entries(logs: list[ParsedMessage]):
+def format_log_entries(logs: list[EventLogItem]):
     for entry in logs:
         yield f"{' ' * 8}<tr><td>{entry.time.ctime()}</td><td>"
         if entry.priority == "error":

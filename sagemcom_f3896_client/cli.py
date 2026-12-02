@@ -3,6 +3,7 @@ import datetime
 import json
 import re
 import time
+from typing import cast
 
 import aiohttp
 import click
@@ -146,10 +147,10 @@ async def print_service_flows():
 
 async def do_reboot():
     t0 = time.time()
-    click.echo("Rebooting modem...", color="red")
+    click.echo("Rebooting modem...")
     async with build_client(timeout=30) as client:
         await client.system_reboot()
-    click.echo(f"Modem rebooted in {time.time() - t0:.2f}s", color="green")
+    click.echo(f"Modem rebooted in {time.time() - t0:.2f}s")
     async with build_client(timeout=1) as client:
         had_failure = False
 
@@ -157,13 +158,14 @@ async def do_reboot():
         while True:
             width += 1
             try:
-                res = await client.echo({"ping": True})
+                # The echo endpoint sends the same JSON object back (or null).
+                res = cast(dict[str, object] | None, await client.echo({"ping": True}))
                 click.echo(".", nl=width % 80 == 0)
                 if (res is not None and res["ping"]) and had_failure:
                     break
             except (
                 TimeoutError,
-                aiohttp.client_exceptions.ClientConnectorError,
+                aiohttp.ClientConnectorError,
             ):
                 click.echo("x", nl=False)
                 had_failure = True
@@ -171,7 +173,7 @@ async def do_reboot():
             await asyncio.sleep(1)
         # ensure there is a newline.
         click.echo()
-        click.echo(f"Modem is back online after {time.time() - t0:.2f}s", color="green")
+        click.echo(f"Modem is back online after {time.time() - t0:.2f}s")
 
 
 @click.option("-v", "--verbose", count=True)

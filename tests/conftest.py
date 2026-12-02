@@ -3,15 +3,15 @@ import os
 import ssl
 
 import aiohttp
-import pytest
+import pytest_asyncio
 
 from sagemcom_f3896_client.client import SagemcomModemSessionClient
 
 LOG = logging.getLogger(__name__)
 
 
-@pytest.fixture
-def client(event_loop):
+@pytest_asyncio.fixture
+async def client():
     """
     Build a client using settings from environment variable, without requiring a context manager.
     """
@@ -27,12 +27,10 @@ def client(event_loop):
     ssl_ctx.check_hostname = False
     ssl_ctx.verify_mode = ssl.CERT_NONE
 
-    async def sessio():
-        conn = aiohttp.TCPConnector(ssl=ssl_ctx)
-        return aiohttp.ClientSession(connector=conn)
-
-    session = event_loop.run_until_complete(sessio())
-    client = SagemcomModemSessionClient(session, modem_url, modem_password)
-    yield client
-
-    event_loop.run_until_complete(client._logout())
+    conn = aiohttp.TCPConnector(ssl=ssl_ctx)
+    async with aiohttp.ClientSession(connector=conn) as session:
+        client = SagemcomModemSessionClient(session, modem_url, modem_password)
+        try:
+            yield client
+        finally:
+            await client._logout()

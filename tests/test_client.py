@@ -2,11 +2,18 @@ import collections
 import datetime
 import logging
 import random
+from typing import cast
 
 import pytest
 from pytest import LogCaptureFixture
 
 from sagemcom_f3896_client import SagemcomModemSessionClient
+from sagemcom_f3896_client.models import (
+    ModemATDMAUpstreamChannelResult,
+    ModemOFDMAUpstreamChannelResult,
+    ModemOFDMDownstreamChannelResult,
+    ModemQAMDownstreamChannelResult,
+)
 from tests.util import requires_modem_password
 
 logging.basicConfig(level=logging.DEBUG)
@@ -20,7 +27,7 @@ async def test_echo(client: SagemcomModemSessionClient, caplog: LogCaptureFixtur
 
     randint = random.randint(0, 1_000_000)
 
-    echoed = await client.echo({"value": randint})
+    echoed = cast(dict[str, object], await client.echo({"value": randint}))
     assert echoed["value"] == randint
 
 
@@ -87,10 +94,12 @@ async def test_modem_downstreams(client: SagemcomModemSessionClient, caplog: Log
 
         match ds.channel_type:
             case "sc_qam":
+                assert isinstance(ds, ModemQAMDownstreamChannelResult)
                 assert ds.frequency > 10_000_000 and ds.frequency < 1_000_000_000
                 assert ds.snr > 0
                 assert ds.modulation in ("qam_256",)
             case "ofdm":
+                assert isinstance(ds, ModemOFDMDownstreamChannelResult)
                 # DOCSIS 3.1 PHY: at least 22 MHz modulated,
                 # up to a 192 MHz nominal channel. The modem reports width in Hz.
                 assert 22_000_000 <= ds.channel_width <= 192_000_000, (
@@ -128,10 +137,12 @@ async def test_modem_upstreams(client: SagemcomModemSessionClient, caplog: LogCa
 
         match us.channel_type:
             case "atdma":
+                assert isinstance(us, ModemATDMAUpstreamChannelResult)
                 assert us.symbol_rate > 0 and us.symbol_rate <= 10240
                 assert us.t1_timeouts >= 0
                 assert us.t2_timeouts >= 0
             case "ofdma":
+                assert isinstance(us, ModemOFDMAUpstreamChannelResult)
                 assert us.channel_width > 2_000_000 and us.channel_width < 200_000_000
                 assert us.fft_type in ("4K", "2K")
                 assert us.number_of_active_subcarriers > 0
