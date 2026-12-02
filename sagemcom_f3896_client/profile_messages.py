@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Iterable
 
 from sagemcom_f3896_client.log_parser import (
     DownstreamProfileMessage,
@@ -22,8 +23,8 @@ class ProfileMessageStore:
 
     def update_for_channels(
         self,
-        ds_channels: list[ModemDownstreamChannelResult],
-        us_channels: list[ModemUpstreamChannelResult],
+        ds_channels: Iterable[ModemDownstreamChannelResult],
+        us_channels: Iterable[ModemUpstreamChannelResult],
     ) -> int:
         ds_channels_ids = frozenset(c.channel_id for c in ds_channels)
         us_channel_ids = frozenset(c.channel_id for c in us_channels)

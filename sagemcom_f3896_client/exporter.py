@@ -3,6 +3,7 @@ import logging
 import os
 import time
 import warnings
+from typing import cast
 
 # prometheus_async 25.1.0 has a 'return' in a 'finally' block in its Twisted
 # module, a SyntaxWarning on Python 3.14+. 26.1, our minimum, compiles clean on
@@ -27,8 +28,10 @@ from sagemcom_f3896_client.log_parser import (
 )
 from sagemcom_f3896_client.models import (
     EventLogItem,
-    ModemDownstreamChannelResult,
-    ModemUpstreamChannelResult,
+    ModemATDMAUpstreamChannelResult,
+    ModemOFDMAUpstreamChannelResult,
+    ModemOFDMDownstreamChannelResult,
+    ModemQAMDownstreamChannelResult,
 )
 from sagemcom_f3896_client.profile_messages import ProfileMessageStore
 
@@ -61,8 +64,8 @@ class Exporter:
 
     include_login_messages: bool = False
 
-    modem_downstreams: list[ModemDownstreamChannelResult]
-    modem_upstreams: list[ModemUpstreamChannelResult]
+    modem_downstreams: list[ModemQAMDownstreamChannelResult | ModemOFDMDownstreamChannelResult]
+    modem_upstreams: list[ModemATDMAUpstreamChannelResult | ModemOFDMAUpstreamChannelResult]
 
     profile_messages: ProfileMessageStore
     previous_logs: set[EventLogItem]
@@ -112,7 +115,7 @@ class Exporter:
         while True:
             await asyncio.sleep(3600)
 
-    async def metrics(self, _: web.Request) -> web.Response:
+    async def metrics(self, _request: web.Request) -> web.Response:
         """Gather metrics and return a built response"""
         try:
             # update metrics and waith max 10 seconds
@@ -218,27 +221,37 @@ class Exporter:
                     LOG.debug("system_info unavailable (requires auth), skipping")
                     system_info = None
 
-                (
-                    state,
-                    _,
-                    _,
-                    _,
-                    service_flows,
-                    registration,
-                    software_update,
-                    modem_mode,
-                    provisioning,
-                ) = await asyncio.gather(
-                    self.client.system_state(),
-                    self.__update_downstream_channel_metrics(registry),
-                    self.__update_upstream_channel_metrics(registry),
-                    self.__log_based_metrics(registry),
-                    self.client.modem_service_flows(),
-                    self.client.modem_registration(),
-                    self.client.modem_software_update(),
-                    self.client.modem_mode(),
-                    self.client.system_provisioning(),
+                # Retain the result type of each call beyond gather's fixed-arity overloads.
+                state_task = asyncio.create_task(self.client.system_state())
+                downstream_task = asyncio.create_task(
+                    self.__update_downstream_channel_metrics(registry)
                 )
+                upstream_task = asyncio.create_task(
+                    self.__update_upstream_channel_metrics(registry)
+                )
+                logs_task = asyncio.create_task(self.__log_based_metrics(registry))
+                flows_task = asyncio.create_task(self.client.modem_service_flows())
+                registration_task = asyncio.create_task(self.client.modem_registration())
+                update_task = asyncio.create_task(self.client.modem_software_update())
+                mode_task = asyncio.create_task(self.client.modem_mode())
+                provisioning_task = asyncio.create_task(self.client.system_provisioning())
+                await asyncio.gather(
+                    state_task,
+                    downstream_task,
+                    upstream_task,
+                    logs_task,
+                    flows_task,
+                    registration_task,
+                    update_task,
+                    mode_task,
+                    provisioning_task,
+                )
+                state = state_task.result()
+                service_flows = flows_task.result()
+                registration = registration_task.result()
+                software_update = update_task.result()
+                modem_mode = mode_task.result()
+                provisioning = provisioning_task.result()
 
                 info_labels = {
                     "mac": state.mac_address,
@@ -298,7 +311,7 @@ class Exporter:
             except (
                 TimeoutError,
                 aiohttp.ClientResponseError,
-                aiohttp.client_exceptions.ClientConnectorError,
+                aiohttp.ClientConnectorError,
             ) as e:
                 LOG.exception("Failed to gather metrics")
                 MODEM_UPDATE_COUNT.labels(status="failed").inc()
@@ -377,8 +390,11 @@ class Exporter:
                 channel=ch.channel_id, channel_type=ch.channel_type, timeout_type="t4"
             ).set(ch.t4_timeouts)
 
+            # The client chooses the subtype from this wire tag. Keep tag dispatch
+            # so unrecognised tags still raise instead of emitting subtype metrics.
             match ch.channel_type:
                 case "atdma":
+                    ch = cast(ModemATDMAUpstreamChannelResult, ch)
                     metric_upstream_atdma_info.labels(
                         channel=ch.channel_id, channel_type=ch.channel_type
                     ).info(
@@ -398,6 +414,7 @@ class Exporter:
                         timeout_type="t2",
                     ).set(ch.t2_timeouts)
                 case "ofdma":
+                    ch = cast(ModemOFDMAUpstreamChannelResult, ch)
                     metric_upstream_ofdma_info.labels(
                         channel=ch.channel_id, channel_type=ch.channel_type
                     ).info(
@@ -495,8 +512,10 @@ class Exporter:
                 error_type="uncorrected",
             ).set(ch.uncorrected_errors)
 
+            # Preserve wire-tag dispatch for the same reason as on upstream channels.
             match ch.channel_type:
                 case "sc_qam":
+                    ch = cast(ModemQAMDownstreamChannelResult, ch)
                     metric_downstream_qam_snr.labels(
                         channel=ch.channel_id, channel_type=ch.channel_type
                     ).set(ch.snr)
@@ -514,6 +533,7 @@ class Exporter:
                         }
                     )
                 case "ofdm":
+                    ch = cast(ModemOFDMDownstreamChannelResult, ch)
                     metric_downstream_ofdm_info.labels(
                         channel=ch.channel_id, channel_type=ch.channel_type
                     ).info(
@@ -633,7 +653,7 @@ class Exporter:
                             slot=str(idx + 1),
                         ).set(slot_profile)
 
-    async def index(self, _: web.Request) -> str:
+    async def index(self, _: web.Request) -> web.Response:
         """Serve an index page."""
         logs = [
             line

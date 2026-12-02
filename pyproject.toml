@@ -40,5 +40,13 @@ extend-exclude = [".claude"]
 # SyntaxWarning on Python 3.14+, 26.1 does not), so its imports are intentionally not at top-of-file.
 lint.per-file-ignores = { "sagemcom_f3896_client/exporter.py" = ["E402"] }
 
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"black" = { msg = "Use `just fmt` (Ruff) to format Python." }
+"flake8" = { msg = "Use `just lint` (Ruff) to lint Python." }
+"isort" = { msg = "Use Ruff's import rules instead of adding isort." }
+
+[tool.ty.analysis]
+respect-type-ignore-comments = false
+
 [tool.pytest.ini_options]
 junit_family = "xunit2"
