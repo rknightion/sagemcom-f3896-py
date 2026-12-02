@@ -1,0 +1,67 @@
+# Scratch PR only. Do not merge this workflow.
+name: Release lock proof
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+permissions:
+  contents: read
+jobs:
+  prove-release-lock:
+    if: github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'run-20261202-1/py-sagemcom-lock'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: googleapis/release-please-action
+          ref: 45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+          path: release-please-proof-action
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          version: '0.13.12'
+          python-version: '3.15'
+          enable-cache: false
+      - name: Install the pinned action's dependencies
+        working-directory: release-please-proof-action
+        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+      - name: Reproduce a stale release, then verify the configured updater
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          cp pyproject.toml uv.lock "$dir/"
+          node - "$dir" <<'NODE'
+          const assert = require('node:assert/strict');
+          const {readFileSync, writeFileSync} = require('node:fs');
+          const src = './release-please-proof-action/node_modules/release-please/build/src';
+          const {Version} = require(`${src}/version`);
+          const {PyProjectToml} = require(`${src}/updaters/python/pyproject-toml`);
+          const {GenericToml} = require(`${src}/updaters/generic-toml`);
+          const root = require('./release-please-config.json').packages['.'];
+          const matches = root['extra-files'].filter(f => f.type === 'toml' && f.path === 'uv.lock');
+          assert.equal(matches.length, 1);
+          const version = Version.parse('0.8.1');
+          const dir = process.argv[2];
+          const lock = readFileSync(`${dir}/uv.lock`, 'utf8');
+          const released = new GenericToml(matches[0].jsonpath, version).updateContent(lock);
+          assert.notEqual(released, lock, 'the selector must update the lock');
+          writeFileSync(`${dir}/release.lock`, released);
+          const projectPath = `${dir}/pyproject.toml`;
+          const project = readFileSync(projectPath, 'utf8');
+          writeFileSync(projectPath, new PyProjectToml({version}).updateContent(project));
+          NODE
+          if uv sync --locked --all-groups --no-install-project --project "$dir" >"$dir/red.log" 2>&1; then
+            echo 'Expected the version bump alone to make locked sync fail'
+            exit 1
+          fi
+          grep -F "Package \`sagemcom-f3896-client\` has version \`0.8.1\`, but the lockfile records \`0.8.0\`" "$dir/red.log"
+          uv lock --project "$dir"
+          cmp "$dir/uv.lock" "$dir/release.lock"
+          cp "$dir/release.lock" "$dir/uv.lock"
+          uv sync --locked --all-groups --no-install-project --project "$dir"
