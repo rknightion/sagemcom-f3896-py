@@ -91,8 +91,11 @@ async def test_modem_downstreams(client: SagemcomModemSessionClient, caplog: Log
                 assert ds.snr > 0
                 assert ds.modulation in ("qam_256",)
             case "ofdm":
-                # in mhz
-                assert ds.channel_width > 1_000_000 and ds.channel_width < 170_000_000
+                # DOCSIS 3.1 PHY: at least 22 MHz modulated,
+                # up to a 192 MHz nominal channel. The modem reports width in Hz.
+                assert 22_000_000 <= ds.channel_width <= 192_000_000, (
+                    "OFDM downstream width is outside the supported Hz range"
+                )
                 assert ds.fft_type in ("2K", "4K", "8K", "16K")
                 assert ds.number_of_active_subcarriers > 0
                 assert ds.modulation in (
