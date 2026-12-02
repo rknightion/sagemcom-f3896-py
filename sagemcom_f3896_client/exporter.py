@@ -309,6 +309,7 @@ class Exporter:
 
                 self.registry = registry
             except (
+                TimeoutError,
                 aiohttp.ClientResponseError,
                 aiohttp.ClientConnectorError,
             ) as e:
