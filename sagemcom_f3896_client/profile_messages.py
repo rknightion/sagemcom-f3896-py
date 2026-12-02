@@ -55,9 +55,7 @@ class ProfileMessageStore:
     def add(self, message: DownstreamProfileMessage | UpstreamProfileMessage):
         """Add a messsage, removing a message of that type for that channel if present."""
         for existing in list(self._messages):
-            if existing.channel_id == message.channel_id and isinstance(
-                message, type(existing)
-            ):
+            if existing.channel_id == message.channel_id and isinstance(message, type(existing)):
                 self._messages.remove(existing)
 
         return self._messages.add(message)
