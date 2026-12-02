@@ -26,9 +26,7 @@ async def test_echo(client: SagemcomModemSessionClient, caplog: LogCaptureFixtur
 
 @requires_modem_password()
 @pytest.mark.asyncio
-async def test_modem_state(
-    client: SagemcomModemSessionClient, caplog: LogCaptureFixture
-):
+async def test_modem_state(client: SagemcomModemSessionClient, caplog: LogCaptureFixture):
     caplog.set_level(logging.DEBUG)
 
     state = await client.system_state()
@@ -44,9 +42,9 @@ async def test_event_log(client: SagemcomModemSessionClient, caplog: LogCaptureF
     log_elements = await client.modem_event_log()
 
     cnt = collections.Counter([elem.priority for elem in log_elements])
-    assert cnt["alert"] + cnt["notice"] + cnt["error"] + cnt["warning"] + cnt[
-        "critical"
-    ] == len(log_elements)
+    assert cnt["alert"] + cnt["notice"] + cnt["error"] + cnt["warning"] + cnt["critical"] == len(
+        log_elements
+    )
 
     now = datetime.datetime.now(tz=datetime.UTC)
 
@@ -57,9 +55,7 @@ async def test_event_log(client: SagemcomModemSessionClient, caplog: LogCaptureF
 
 @requires_modem_password()
 @pytest.mark.asyncio
-async def test_modem_service_flows(
-    client: SagemcomModemSessionClient, caplog: LogCaptureFixture
-):
+async def test_modem_service_flows(client: SagemcomModemSessionClient, caplog: LogCaptureFixture):
     caplog.set_level(logging.DEBUG)
 
     flows = await client.modem_service_flows()
@@ -76,9 +72,7 @@ async def test_modem_service_flows(
 
 @requires_modem_password()
 @pytest.mark.asyncio
-async def test_modem_downstreams(
-    client: SagemcomModemSessionClient, caplog: LogCaptureFixture
-):
+async def test_modem_downstreams(client: SagemcomModemSessionClient, caplog: LogCaptureFixture):
     caplog.set_level(logging.DEBUG)
 
     downstreams = await client.modem_downstreams()
@@ -114,9 +108,7 @@ async def test_modem_downstreams(
 
 @requires_modem_password()
 @pytest.mark.asyncio
-async def test_modem_upstreams(
-    client: SagemcomModemSessionClient, caplog: LogCaptureFixture
-):
+async def test_modem_upstreams(client: SagemcomModemSessionClient, caplog: LogCaptureFixture):
     caplog.set_level(logging.DEBUG)
 
     upstreams = await client.modem_upstreams()
@@ -146,9 +138,7 @@ async def test_modem_upstreams(
 
 @requires_modem_password()
 @pytest.mark.asyncio
-async def test_primary_downstream(
-    client: SagemcomModemSessionClient, caplog: LogCaptureFixture
-):
+async def test_primary_downstream(client: SagemcomModemSessionClient, caplog: LogCaptureFixture):
     caplog.set_level(logging.DEBUG)
 
     downstream = await client.modem_primary_downstream()
@@ -160,9 +150,7 @@ async def test_primary_downstream(
 
 @requires_modem_password()
 @pytest.mark.asyncio
-async def test_system_info(
-    client: SagemcomModemSessionClient, caplog: pytest.LogCaptureFixture
-):
+async def test_system_info(client: SagemcomModemSessionClient, caplog: pytest.LogCaptureFixture):
     caplog.set_level(logging.DEBUG)
 
     info = await client.system_info()
@@ -183,9 +171,7 @@ async def test_system_provisioning(
 
 @requires_modem_password()
 @pytest.mark.asyncio
-async def test_modem_registration(
-    client: SagemcomModemSessionClient, caplog: LogCaptureFixture
-):
+async def test_modem_registration(client: SagemcomModemSessionClient, caplog: LogCaptureFixture):
     caplog.set_level(logging.DEBUG)
 
     registration = await client.modem_registration()
@@ -195,9 +181,7 @@ async def test_modem_registration(
 
 @requires_modem_password()
 @pytest.mark.asyncio
-async def test_modem_software_update(
-    client: SagemcomModemSessionClient, caplog: LogCaptureFixture
-):
+async def test_modem_software_update(client: SagemcomModemSessionClient, caplog: LogCaptureFixture):
     caplog.set_level(logging.DEBUG)
 
     software_update = await client.modem_software_update()
@@ -207,9 +191,7 @@ async def test_modem_software_update(
 
 @requires_modem_password()
 @pytest.mark.asyncio
-async def test_modem_mode(
-    client: SagemcomModemSessionClient, caplog: LogCaptureFixture
-):
+async def test_modem_mode(client: SagemcomModemSessionClient, caplog: LogCaptureFixture):
     caplog.set_level(logging.DEBUG)
 
     modem_mode = await client.modem_mode()

@@ -61,9 +61,7 @@ class SagemcomModemSessionClient:
 
     __login_semaphore = asyncio.Semaphore(1)
 
-    def __init__(
-        self, session: aiohttp.ClientSession, base_url: str, password: str
-    ) -> None:
+    def __init__(self, session: aiohttp.ClientSession, base_url: str, password: str) -> None:
         """
         Initialize the session client.
         """
@@ -116,9 +114,7 @@ class SagemcomModemSessionClient:
         except Exception as e:
             # DEBUG: More descriptive error
             LOG.error("Login CRASHED. URL: %s, Error: %s", self.base_url, str(e))
-            raise LoginFailedException(
-                f"Failed to login to modem at {self.base_url}"
-            ) from e
+            raise LoginFailedException(f"Failed to login to modem at {self.base_url}") from e
 
     async def user_tokens(self, user_id, password) -> UserTokenResult:
         async with self.__request(
@@ -134,21 +130,15 @@ class SagemcomModemSessionClient:
             return result
 
     async def delete_token(self, user_id, token) -> None:
-        async with self.__request(
-            "DELETE", f"/rest/v1/user/{user_id}/token/{token}"
-        ) as res:
+        async with self.__request("DELETE", f"/rest/v1/user/{user_id}/token/{token}") as res:
             assert res.status == 204
 
     async def _logout(self) -> None:
         async with self.__login_semaphore:
             if self.authorization:
                 try:
-                    LOG.debug(
-                        "Logging out session userId=%d", self.authorization.user_id
-                    )
-                    await self.delete_token(
-                        self.authorization.user_id, self.authorization.token
-                    )
+                    LOG.debug("Logging out session userId=%d", self.authorization.user_id)
+                    await self.delete_token(self.authorization.user_id, self.authorization.token)
                 except Exception:
                     LOG.info(
                         "Failure during logout request, still deleting session token.",
@@ -174,9 +164,7 @@ class SagemcomModemSessionClient:
             if not self.authorization:
                 async with self.__login_semaphore:
                     if not self.authorization:
-                        LOG.debug(
-                            "logging in because '%s' requires authentication", path
-                        )
+                        LOG.debug("logging in because '%s' requires authentication", path)
                         await self._login()
             headers["Authorization"] = f"Bearer {self.authorization.token}"
 
@@ -204,9 +192,7 @@ class SagemcomModemSessionClient:
     async def modem_event_log(self) -> list[EventLogItem]:
         async with self.__request("GET", "/rest/v1/cablemodem/eventlog") as resp:
             res = await resp.json()
-            return sorted(
-                (EventLogItem.build(e) for e in res["eventlog"]), reverse=True
-            )
+            return sorted((EventLogItem.build(e) for e in res["eventlog"]), reverse=True)
 
     async def modem_service_flows(self) -> list[ModemServiceFlowResult]:
         async with self.__request("GET", "/rest/v1/cablemodem/serviceflows") as resp:
@@ -218,9 +204,7 @@ class SagemcomModemSessionClient:
             return SystemInfoResult.build(await resp.json())
 
     async def modem_primary_downstream(self) -> ModemQAMDownstreamChannelResult:
-        async with self.__request(
-            "GET", "/rest/v1/cablemodem/downstream/primary_"
-        ) as resp:
+        async with self.__request("GET", "/rest/v1/cablemodem/downstream/primary_") as resp:
             data = await resp.json()
             return ModemQAMDownstreamChannelResult.build(data["channel"])
 
@@ -265,9 +249,7 @@ class SagemcomModemSessionClient:
             ]
 
     async def system_provisioning(self) -> SystemProvisioningResponse:
-        async with self.__request(
-            "GET", "/rest/v1/system/gateway/provisioning"
-        ) as resp:
+        async with self.__request("GET", "/rest/v1/system/gateway/provisioning") as resp:
             return SystemProvisioningResponse.build(await resp.json())
 
     async def modem_registration(self) -> RegistrationResult:
@@ -307,9 +289,7 @@ class SagemcomModemClient:
         new_session = aiohttp.ClientSession(timeout=timeout_cfg, connector=conn)
         self.session.set(new_session)
 
-        new_client = SagemcomModemSessionClient(
-            new_session, self.base_url, self.password
-        )
+        new_client = SagemcomModemSessionClient(new_session, self.base_url, self.password)
         self.client.set(new_client)
         return new_client
 

@@ -27,9 +27,7 @@ async def test_login__failure_error(caplog):
     caplog.set_level(logging.DEBUG)
 
     with pytest.raises(LoginFailedException):
-        async with SagemcomModemClient(
-            "http://192.168.100.1", password="DEADBEEF"
-        ) as client:
+        async with SagemcomModemClient("http://192.168.100.1", password="DEADBEEF") as client:
             await client._login()
 
 

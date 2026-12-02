@@ -36,10 +36,7 @@ class RebootMessage:
 
 
 ParsedMessage = (
-    CMStatusMessageOFDM
-    | DownstreamProfileMessage
-    | UpstreamProfileMessage
-    | RebootMessage
+    CMStatusMessageOFDM | DownstreamProfileMessage | UpstreamProfileMessage | RebootMessage
 )
 
 

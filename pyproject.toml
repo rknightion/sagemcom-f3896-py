@@ -21,7 +21,8 @@ dev = [
     "pytest-asyncio>=1.4,<2",
     "pytest-cov>=7.1,<8",
     "pytest-xdist>=3.6.1,<4",
-    "ruff>=0.3.7,<1",
+    "ruff==0.17.6",
+    "ty==1.0.0",
 ]
 
 [build-system]
@@ -29,7 +30,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.ruff]
-line-length = 88
+extend = ".github/python/ruff.toml"
 lint.ignore = ["E501"]
 # .claude/hooks/ is agent-harness enforcement, not project code, and backlog-guard.py is kept
 # byte-identical to the copy in the other repos that use it. Letting this project's formatter

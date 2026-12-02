@@ -248,9 +248,7 @@ class Exporter:
                     "status": state.status,
                     "max_cpes": str(state.max_cpes),
                     "access_allowed": str(state.access_allowed).lower(),
-                    "baseline_privacy_enabled": str(
-                        state.baseline_privacy_enabled
-                    ).lower(),
+                    "baseline_privacy_enabled": str(state.baseline_privacy_enabled).lower(),
                     "provisioning_mode": provisioning.provisioning_mode,
                     "ds_lite_enabled": str(provisioning.ds_lite_enabled).lower(),
                 }
@@ -276,15 +274,9 @@ class Exporter:
                         "direction": sf.direction,
                         "flow_id": str(sf.id),
                     }
-                    metric_service_flow_max_traffic_rate.labels(**labels).set(
-                        sf.max_traffic_rate
-                    )
-                    metric_service_flow_max_traffic_burst.labels(**labels).set(
-                        sf.max_traffic_burst
-                    )
-                    metric_service_flow_min_reserved_rate.labels(**labels).set(
-                        sf.min_reserved_rate
-                    )
+                    metric_service_flow_max_traffic_rate.labels(**labels).set(sf.max_traffic_rate)
+                    metric_service_flow_max_traffic_burst.labels(**labels).set(sf.max_traffic_burst)
+                    metric_service_flow_min_reserved_rate.labels(**labels).set(sf.min_reserved_rate)
                     metric_service_flow_max_concatenated_burst.labels(**labels).set(
                         sf.max_concatenated_burst
                     )
@@ -292,9 +284,7 @@ class Exporter:
                         {"schedule_type": sf.schedule_type}
                     )
 
-                metric_registration_complete.set(
-                    1 if registration.registration_complete else 0
-                )
+                metric_registration_complete.set(1 if registration.registration_complete else 0)
                 metric_downstream_registration_locked.set(
                     1 if registration.downstream_locked else 0
                 )
@@ -373,12 +363,12 @@ class Exporter:
             metric_upstream_frequency.labels(
                 channel=ch.channel_id, channel_type=ch.channel_type
             ).set(ch.frequency)
-            metric_upstream_locked.labels(
-                channel=ch.channel_id, channel_type=ch.channel_type
-            ).set(1 if ch.lock_status else 0)
-            metric_upstream_power.labels(
-                channel=ch.channel_id, channel_type=ch.channel_type
-            ).set(ch.power)
+            metric_upstream_locked.labels(channel=ch.channel_id, channel_type=ch.channel_type).set(
+                1 if ch.lock_status else 0
+            )
+            metric_upstream_power.labels(channel=ch.channel_id, channel_type=ch.channel_type).set(
+                ch.power
+            )
 
             metric_upstream_timeouts.labels(
                 channel=ch.channel_id, channel_type=ch.channel_type, timeout_type="t3"
@@ -415,17 +405,13 @@ class Exporter:
                             "modulation": ch.modulation,
                             "channel_width_hz": str(ch.channel_width),
                             "fft_type": ch.fft_type,
-                            "number_of_active_subcarriers": str(
-                                ch.number_of_active_subcarriers
-                            ),
+                            "number_of_active_subcarriers": str(ch.number_of_active_subcarriers),
                         }
                     )
                 case _:
                     raise ValueError(f"Unknown channel type: {ch.channel_type}")
 
-    async def __update_downstream_channel_metrics(
-        self, registry: CollectorRegistry
-    ) -> None:
+    async def __update_downstream_channel_metrics(self, registry: CollectorRegistry) -> None:
         metric_downstream_frequency = Gauge(
             "modem_downstream_frequency",
             "Downstream frequency",
@@ -490,9 +476,9 @@ class Exporter:
             metric_downstream_rx_mer.labels(
                 channel=ch.channel_id, channel_type=ch.channel_type
             ).set(ch.rx_mer)
-            metric_downstream_power.labels(
-                channel=ch.channel_id, channel_type=ch.channel_type
-            ).set(ch.power)
+            metric_downstream_power.labels(channel=ch.channel_id, channel_type=ch.channel_type).set(
+                ch.power
+            )
             metric_downstream_locked.labels(
                 channel=ch.channel_id,
                 channel_type=ch.channel_type,
@@ -535,9 +521,7 @@ class Exporter:
                             "modulation": ch.modulation,
                             "channel_width_hz": str(ch.channel_width),
                             "fft_type": ch.fft_type,
-                            "number_of_active_subcarriers": str(
-                                ch.number_of_active_subcarriers
-                            ),
+                            "number_of_active_subcarriers": str(ch.number_of_active_subcarriers),
                         }
                     )
                 case _:
@@ -576,9 +560,7 @@ class Exporter:
 
         log_lines = await self.client.modem_event_log()
         log_lines = [
-            line
-            for line in log_lines
-            if self.include_login_messages or not is_login_message(line)
+            line for line in log_lines if self.include_login_messages or not is_login_message(line)
         ]
         for line in log_lines:
             metric_log_by_priority.labels(priority=line.priority).inc()
@@ -587,9 +569,7 @@ class Exporter:
         current_messages = set(log_lines)
         new_messages = current_messages - self.previous_logs
         for msg in sorted(new_messages):
-            MODEM_LOG.info(
-                "%s [%s]: %s", msg.time.isoformat(), msg.priority, msg.message
-            )
+            MODEM_LOG.info("%s [%s]: %s", msg.time.isoformat(), msg.priority, msg.message)
         self.previous_logs = current_messages
 
         # parse the log lines
@@ -626,9 +606,7 @@ class Exporter:
                 case UpstreamProfileMessage():
                     self.profile_messages.add(message)
 
-        self.profile_messages.update_for_channels(
-            self.modem_downstreams, self.modem_upstreams
-        )
+        self.profile_messages.update_for_channels(self.modem_downstreams, self.modem_upstreams)
 
         for message in self.profile_messages:
             match message:
@@ -684,9 +662,7 @@ class Exporter:
     default=os.environ.get("MODEM_PASSWORD", ""),
     help="Password - default from MODEM_PASSWORD",
 )
-def main(
-    verbose, port: int, password: str, base_url: str, include_login_messages: bool
-):
+def main(verbose, port: int, password: str, base_url: str, include_login_messages: bool):
     asyncio.run(
         async_main(
             verbose,
