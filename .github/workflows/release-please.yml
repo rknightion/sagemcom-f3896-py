@@ -1,13 +1,11 @@
 # Release automation. On every push to main, release-please maintains a "release PR" that accrues
 # changes and, from the Conventional Commits since the last release, computes the next semver and
-# updates CHANGELOG.md + pyproject.toml. Merging that PR tags vX.Y.Z, creates the GitHub Release
-# (notes = that version's changelog section), and triggers the publish below.
+# updates CHANGELOG.md, pyproject.toml and uv.lock. The TOML extra-file selector reads `.name.value`
+# because release-please wraps scalar values when parsing TOML for edits. It updates only the local
+# project's locked version, not dependency versions.
 #
-# NB: publish runs HERE, gated on release_created — NOT via the v* tag-push event — because a tag
-# created with GITHUB_TOKEN does not trigger other workflows. Likewise the release PR is opened with
-# GITHUB_TOKEN, so CI does not auto-run on it; merge it as a repo admin (branch protection's
-# enforce_admins=false lets admins bypass) — its content (changelog + version bump) was already
-# validated when the underlying commits landed.
+# The GitHub App token lets pull request CI run on each generated release PR head. Keep publish
+# in this workflow, gated on release_created, so it belongs to the same run that creates the tag.
 name: release-please
 
 on:
