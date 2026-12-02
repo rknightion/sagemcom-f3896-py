@@ -28,5 +28,17 @@ def downstream_client(width_hz: float):
 
 
 @pytest.mark.asyncio
-async def test_downstream_check_accepts_wide_locked_ofdm(caplog: pytest.LogCaptureFixture):
-    await check_modem_downstreams(downstream_client(190_000_000), caplog)
+@pytest.mark.parametrize("width_hz", (22_000_000, 190_000_000, 192_000_000))
+async def test_downstream_check_accepts_locked_ofdm(
+    width_hz: float, caplog: pytest.LogCaptureFixture
+):
+    await check_modem_downstreams(downstream_client(width_hz), caplog)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("width_hz", (190, 21_999_999, 192_000_001, float("nan")))
+async def test_downstream_check_rejects_invalid_width(
+    width_hz: float, caplog: pytest.LogCaptureFixture
+):
+    with pytest.raises(AssertionError, match="OFDM downstream width"):
+        await check_modem_downstreams(downstream_client(width_hz), caplog)
