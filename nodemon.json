@@ -1,4 +1,4 @@
 {
   "ext": "*.py",
-  "exec": "uv run python3 -m sagemcom_f3896_client.exporter -v"
+  "exec": "uv run --locked python -m sagemcom_f3896_client.exporter -v"
 }

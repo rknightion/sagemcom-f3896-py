@@ -21,9 +21,9 @@ After this data is collected by prometheus it can be used to alert based on metr
 
 ## Running
 
-Using poetry
+From the checkout root, use `uv` to run against the locked project environment:
 ```
-$ poetry run python3 -m sagemcom_f3896_client.cli --help
+$ uv run --locked python -m sagemcom_f3896_client.cli --help
 Usage: python -m sagemcom_f3896_client.cli [OPTIONS] COMMAND [ARGS]...
 
 Options:
@@ -37,7 +37,7 @@ Commands:
   status
   upstreams
 
-$ poetry run python3 -m sagemcom_f3896_client.cli status
+$ uv run --locked python -m sagemcom_f3896_client.cli status
 | ---------------- | ---------------------------- |
 | Model            |                      F3896LG |
 | MAC address      |            44:05:DE:AD:BE:EF |
@@ -51,7 +51,7 @@ $ poetry run python3 -m sagemcom_f3896_client.cli status
 | Max CPEs         |                            3 |
 | Access allowed   |                            1 |
 | ---------------- | ---------------------------- |
-$ poetry run python3 -m sagemcom_f3896_client.exporter -v
+$ uv run --locked python -m sagemcom_f3896_client.exporter -v
 INFO:__main__:Starting exporter on port 8080
 DEBUG:sagemcom_f3896_client.client:logging in because 'rest/v1/system/info' requires authentication
 DEBUG:sagemcom_f3896_client.client:GET http://192.168.100.1/rest/v1/cablemodem/eventlog 200 1.777 OK

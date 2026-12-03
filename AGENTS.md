@@ -103,10 +103,10 @@ for recipes, CI and examples.
 
 - Run `just` with stdin from `/dev/null`. `just clean` is `[confirm]`-gated and destroys `.venv`,
   `dist/`, `htmlcov/` and the caches; ask before running it and never pass `--yes` or `JUST_YES=1`.
-- No recipe covers running the programs; do that directly:
+- No recipe covers running the programs; run them from the checkout root:
 
-      uv run python -m sagemcom_f3896_client.cli --help
-      uv run python -m sagemcom_f3896_client.exporter -v   # listens on 8080
+      uv run --locked python -m sagemcom_f3896_client.cli --help
+      uv run --locked python -m sagemcom_f3896_client.exporter -v   # listens on 8080
 
 ## Environment
 
