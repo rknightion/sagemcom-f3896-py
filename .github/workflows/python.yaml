@@ -6,7 +6,7 @@ on:
   pull_request:
     # The acceptance evidence check runs in pr-metadata.yml, so editing a pull request body does not
     # re-run this workflow.
-    types: [opened, reopened, synchronize, ready_for_review]
+    types: [opened, reopened, synchronize]
 
 permissions:
   contents: read
