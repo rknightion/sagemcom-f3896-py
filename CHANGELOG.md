@@ -6,6 +6,22 @@
   * Improved tests of channel profile store.
   * **removed `modem_downstream_errors` and `modem_upstream_timeouts`.
 
+## [0.8.1](https://github.com/rknightion/sagemcom-f3896-py/compare/v0.8.0...v0.8.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **ci:** reject stale uv lockfiles ([#192](https://github.com/rknightion/sagemcom-f3896-py/issues/192)) ([22520a8](https://github.com/rknightion/sagemcom-f3896-py/commit/22520a803d0644f447e5abd76c2090eb7fed3e5a))
+* **image:** install patched alpine runtime packages ([#193](https://github.com/rknightion/sagemcom-f3896-py/issues/193)) ([eaee054](https://github.com/rknightion/sagemcom-f3896-py/commit/eaee0545117972b748ef79d72c2db58a872f0c4a))
+* run checkout launchers with locked uv ([#214](https://github.com/rknightion/sagemcom-f3896-py/issues/214)) ([496d826](https://github.com/rknightion/sagemcom-f3896-py/commit/496d826259c11c3f271c612b2119f6c05a7aa1b2))
+* **tests:** accept valid wide OFDM downstream channels ([#203](https://github.com/rknightion/sagemcom-f3896-py/issues/203)) ([0486f6f](https://github.com/rknightion/sagemcom-f3896-py/commit/0486f6ff0f848912a751175ee21531e476673f28))
+
+
+### Build & CI
+
+* drop ready_for_review workflow trigger ([#215](https://github.com/rknightion/sagemcom-f3896-py/issues/215)) ([11109b3](https://github.com/rknightion/sagemcom-f3896-py/commit/11109b3aaa5ed167aa2aafe8a379b3c9b65a2c23))
+* require locked Python checks for the pilot ([#200](https://github.com/rknightion/sagemcom-f3896-py/issues/200)) ([8a19304](https://github.com/rknightion/sagemcom-f3896-py/commit/8a19304ae28fa1e697b94670f16f5d2b62b3aa1a))
+
 ## [0.8.0](https://github.com/rknightion/sagemcom-f3896-py/compare/v0.7.0...v0.8.0) (2026-11-30)
 
 
