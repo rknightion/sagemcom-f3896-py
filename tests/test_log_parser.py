@@ -84,7 +84,7 @@ def test_log_parser_integration_test():
                     assert profile is None
                     assert ds_id is None
                 else:
-                    assert False, "Unexpected event code"
+                    raise AssertionError("Unexpected event code")
             case DownstreamProfileMessage(
                 channel_id=channel_id,
                 previous_profile=previous_profile,
