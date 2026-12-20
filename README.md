@@ -1,139 +1,129 @@
-# Sagemcom F3896 client
+# sagemcom-f3896-py - Prometheus exporter and Python client for the Sagemcom F3896
 
+[![CI](https://github.com/rknightion/sagemcom-f3896-py/actions/workflows/python.yaml/badge.svg)](https://github.com/rknightion/sagemcom-f3896-py/actions/workflows/python.yaml)
+[![Release](https://img.shields.io/github/v/release/rknightion/sagemcom-f3896-py)](https://github.com/rknightion/sagemcom-f3896-py/releases)
+[![Container image](https://img.shields.io/badge/ghcr.io-sagemcom--f3896--py-003f40)](https://github.com/rknightion/sagemcom-f3896-py/pkgs/container/sagemcom-f3896-py)
+[![Python 3.15+](https://img.shields.io/badge/python-%3E%3D3.15-3776ab)](https://www.python.org/downloads/)
+[![Licence: AGPL-3.0](https://img.shields.io/github/license/rknightion/sagemcom-f3896-py)](LICENSE)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/rknightion/sagemcom-f3896-py/badge)](https://scorecard.dev/viewer/?uri=github.com/rknightion/sagemcom-f3896-py)
 
-A client for the Sagemcom F3896 modem. (Works with ZIGGO Modems that now require HTTPS)
+Async Python client, Prometheus metrics exporter and CLI for the Sagemcom F3896 DOCSIS 3.1 cable modem (supplied by Ziggo as the black SmartWifi modem). Supports current HTTPS-only modem firmware, manages login sessions automatically and publishes signed multi-arch (`amd64`, `arm64`) container images.
 
-Main goal of @ties is to have metrics from the modem, but the general structure should allow this libary to be used to add other features.
+Originally created by [@ties](https://github.com/ties/sagemcom-f3896-py). This fork adds HTTPS support for current Ziggo firmware, automated container builds and ongoing maintenance.
 
-It contains a prometheus exporter with metrics from the modem. By default
-this is at `127.0.0.1:8080/metrics`.
+![Grafana dashboard showing Ziggo Sagemcom F3896 DOCSIS 3.1 uptime, upstream transmit power and downstream RxMER metrics](docs/grafana_ziggo_screenshot.png)
 
-After this data is collected by prometheus it can be used to alert based on metrics, or to visualise it. For example using the pre-made dasboard [20072](https://grafana.com/grafana/dashboards/20072-samemcom-docsis/).
-![Grafana dashboard screenshot](docs/grafana_ziggo_screenshot.png)
+Grafana dashboard [20072](https://grafana.com/grafana/dashboards/20072-samemcom-docsis/) visualises the exported DOCSIS metrics directly.
 
+## Architecture
 
-## Compatibility
-
-| Router model                      | Provider(s) | Comments                          |
-| --------------------------        | ----------  | --------------------------------- |
-| SmartWifi modem (black, F3896-LG) | Ziggo (NL)  | Primary development on this modem |
-
-## Running
-
-From the checkout root, use `uv` to run against the locked project environment:
-```
-$ uv run --locked python -m sagemcom_f3896_client.cli --help
-Usage: python -m sagemcom_f3896_client.cli [OPTIONS] COMMAND [ARGS]...
-
-Options:
-  -v, --verbose
-  --help         Show this message and exit.
-
-Commands:
-  downstreams
-  logs
-  reboot
-  status
-  upstreams
-
-$ uv run --locked python -m sagemcom_f3896_client.cli status
-| ---------------- | ---------------------------- |
-| Model            |                      F3896LG |
-| MAC address      |            44:05:DE:AD:BE:EF |
-| Serial number    |                 YBXS31100000 |
-| Hardware version |                          1.2 |
-| Software version |         LG-RDK_6.9.35-2456.1 |
-| Uptime           |             15 days, 6:04:14 |
-| Boot file        |     bac102000106440deadbeefa |
-| DOCSIS version   |                          3.1 |
-| Status           |                  operational |
-| Max CPEs         |                            3 |
-| Access allowed   |                            1 |
-| ---------------- | ---------------------------- |
-$ uv run --locked python -m sagemcom_f3896_client.exporter -v
-INFO:__main__:Starting exporter on port 8080
-DEBUG:sagemcom_f3896_client.client:logging in because 'rest/v1/system/info' requires authentication
-DEBUG:sagemcom_f3896_client.client:GET http://192.168.100.1/rest/v1/cablemodem/eventlog 200 1.777 OK
-INFO:__main__:Dropping profile message for no longer present downstream channel 27
-INFO:__main__:Dropping profile message for no longer present downstream channel 32
-DEBUG:sagemcom_f3896_client.client:POST http://192.168.100.1/rest/v1/user/login 201 3.023 Created
-DEBUG:sagemcom_f3896_client.client:GET http://192.168.100.1/rest/v1/system/info 200 0.051 OK
-DEBUG:sagemcom_f3896_client.client:Logging out session userId=3
-...
+```mermaid
+flowchart LR
+    M["Sagemcom F3896 modem (HTTPS REST API)"] --> C["sagemcom-f3896-py (async client)"]
+    C --> E["Prometheus exporter (:8080/metrics, /)"]
+    C --> CLI["CLI (f3896-cli)"]
+    E --> P["Prometheus"]
+    P --> G["Grafana (dashboard 20072)"]
 ```
 
-Or, for example, run the prometheus exporter using docker compose:
+The client queries unauthenticated endpoints directly and opens a short-lived authenticated session only when an endpoint requires login (see `UNAUTHORIZED_ENDPOINTS` in [client.py](sagemcom_f3896_client/client.py)). Because the modem serves HTTPS with a self-signed certificate, TLS certificate verification is disabled for modem connections.
+
+## Quick start
+
+### Docker Compose
+
+Run the Prometheus exporter from GHCR on port `8080`:
+
 ```yaml
-version: '3.7'
-
 services:
   sagemcom_exporter:
     image: ghcr.io/rknightion/sagemcom-f3896-py:latest
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      MODEM_URL: https://192.168.100.1
+      MODEM_PASSWORD: "<modem-password>"
     deploy:
       resources:
         limits:
-          cpus: 0.1
+          cpus: "0.1"
           memory: 128M
-    restart: always
-    ports:
-      - 8080:8080
-    environment:
-      MODEM_PASSWORD: PASSWORD123
-      MODEM_URL: https://192.168.100.1
 ```
 
-## Endpoints
+Scrape `http://<exporter-host>:8080/metrics` from Prometheus, or open `http://<exporter-host>:8080/` in a browser for the modem event log view.
 
-The client implements some endpoints. Others are:
-```
-GET /rest/v1/system/gateway/provisioning
+### Local checkout with uv
 
-{"provisioning":{"mode":"disable","macAddress":"44:05:3f:92:a2:4c","dsLite":{"enable":false}}}
+Requires Python `>=3.15` and [uv](https://docs.astral.sh/uv/):
 
-GET /rest/v1/system/languages
+```sh
+uv sync --locked
+export MODEM_URL="https://192.168.100.1"
+export MODEM_PASSWORD="<modem-password>"
 
-GET /rest/v1/mta/lines
-{"lines":[{"id":1,"line":{"enable":false,"operational":false}},{"id":2,"line":{"enable":false,"operational":false}}]}
+# Start the Prometheus exporter on port 8080
+uv run --locked python -m sagemcom_f3896_client.exporter -v
 
-GET /rest/v1/wifi/band2g/defaults
-{"defaults":{"ssid":{"name":"Ziggo1234567","passphrase":"DEADBEEFjc8pdmko"}}}
-
-GET /rest/v1/system/ui/defaults
-{"defaults":{"password":"DEADBEEFpxeo"}}
-
-POST /rest/v1/system/factoryreset
-> {"factoryReset":{"enable":true}}
-< {"accepted":true}
-
-GET /rest/v1/cablemodem/registration
-
-GET /rest/v1/echo
-> {"echoStatus":"success"}
-< 
-
-GET /rest/v1/system/firstinstall
-{"firstInstall":{"complete":false}}
-
-GET /rest/v1/system/softwareupdate
-{"softwareUpdate":{"status":"complete_from_provisioning"}}
-
-POST /rest/v1/user/3/tokens
-> {"password":"DEADBEEFxeo"}
-< {"created":{"token":"18ae8b1525b76f2b3c151f3dd1c73499","userLevel":"regular"}}
-
-PATCH /rest/v1/user/3/password
-
-
-PUT /rest/v1/system/firstinstall
-> {"password":{"password":"DEADBEEFpxeo","newPassword":"DEADBEEF123"}}
-204 No Content
-
-PUT /rest/v1/system/firstinstall
-> {"firstInstall":{"complete":true}}
-204 No Content
+# Or run the CLI
+uv run --locked f3896-cli status
 ```
 
-## Reporting problems
+## Configuration
 
-Report a bug or ask for a change in the [GitHub issues](https://github.com/rknightion/sagemcom-f3896-py/issues).
+| Setting | Environment variable | Default | Purpose |
+| --- | --- | --- | --- |
+| `-u`, `--base-url` | `MODEM_URL` | `https://192.168.100.1` | Modem base URL (self-signed HTTPS accepted) |
+| `--password` | `MODEM_PASSWORD` | `""` | Modem web interface password for authenticated endpoints |
+| `-p`, `--port` | - | `8080` | HTTP listen port for `/metrics` and `/` |
+| `--include-login-messages` | - | `false` | Include modem login entries in the HTML event log page |
+| `-v`, `--verbose` | - | `0` | Enable debug logging for requests and scrapes |
+
+## Exported metrics
+
+The exporter updates metrics on each Prometheus scrape (with a 10-second scrape timeout falling back to the last good registry). Full metric definitions live in [exporter.py](sagemcom_f3896_client/exporter.py).
+
+- **System and lifecycle:** modem info, uptime, boot time, DOCSIS registration status, modem mode, software update state, reboot counter and scrape duration/outcome metrics.
+- **Downstream channels (SC-QAM and OFDM):** frequency, power, RxMER, QAM SNR, lock state, corrected errors and uncorrected errors.
+- **Upstream channels (ATDMA and OFDMA):** frequency, transmit power, lock state and T1 to T4 timeouts.
+- **Event log and channel profiles:** active downstream and upstream profile slots, OFDM profile failures and event counts grouped by priority.
+- **Service flows:** max traffic rate, max traffic burst, min reserved rate and max concatenated burst per flow.
+
+## CLI commands
+
+Run via `uv run --locked f3896-cli <command>` or `uv run --locked python -m sagemcom_f3896_client.cli <command>`:
+
+| Command | What it does |
+| --- | --- |
+| `status` | Prints modem model, hardware and software versions, uptime, DOCSIS version and operational status |
+| `downstreams` | Lists SC-QAM and OFDM downstream channels with signal and error counters |
+| `upstreams` | Lists ATDMA and OFDMA upstream channels with power and timeout counters |
+| `service-flows` | Displays configured downstream and upstream DOCSIS service flows |
+| `logs` | Prints recent event log entries (`--limit`, `--dump-json`, `--dump-bbcode`, `--remove-mac` / `--print-mac`) |
+| `reboot` | Reboots the modem and polls `/rest/v1/echo` until it responds again (drops internet connectivity until the modem reconnects) |
+
+## Compatibility
+
+| Router model | Provider(s) | Notes |
+| --- | --- | --- |
+| SmartWifi modem (black, F3896-LG) | Ziggo (NL) | Primary development and testing target |
+
+Other ISP deployments of the Sagemcom F3896 DOCSIS 3.1 platform exposing the same `/rest/v1/` API may also work.
+
+## Additional modem endpoints
+
+Implemented endpoints live in [client.py](sagemcom_f3896_client/client.py). Other `/rest/v1/` endpoints observed on the F3896 firmware that are not yet wrapped by the client:
+
+- `GET /rest/v1/system/languages` - supported web UI languages
+- `GET /rest/v1/system/firstinstall` and `PUT /rest/v1/system/firstinstall` - first-install completion state and initial password setup
+- `GET /rest/v1/system/ui/defaults` - default UI credentials
+- `POST /rest/v1/system/factoryreset` - trigger factory reset (`{"factoryReset": {"enable": true}}`)
+- `GET /rest/v1/mta/lines` - voice line enablement and operational state
+- `GET /rest/v1/wifi/band2g/defaults` - default 2.4 GHz SSID configuration
+- `PATCH /rest/v1/user/<id>/password` - user password change
+
+## Contributing and licence
+
+Report bugs or request changes in [GitHub issues](https://github.com/rknightion/sagemcom-f3896-py/issues). See [CONTRIBUTING.md](CONTRIBUTING.md) for local development and review guidelines.
+
+Licensed under the [GNU Affero General Public License v3.0](LICENSE).
