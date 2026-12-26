@@ -15,6 +15,7 @@ import click
 from aiohttp import web
 from prometheus_async import aio
 from prometheus_client import (
+    CONTENT_TYPE_LATEST,
     REGISTRY,
     CollectorRegistry,
     Counter,
@@ -139,7 +140,9 @@ class Exporter:
         registry = CollectorRegistry()
         registry.register(self.registry)
         registry.register(REGISTRY)
-        return web.Response(body=generate_latest(registry))
+        return web.Response(
+            body=generate_latest(registry), headers={"Content-Type": CONTENT_TYPE_LATEST}
+        )
 
     @aio.time(MODEM_METRICS_DURATION)
     async def update_metrics(self) -> None:
