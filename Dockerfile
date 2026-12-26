@@ -34,6 +34,9 @@ ENV PATH="/usr/src/app/.venv/bin:$PATH" \
 
 EXPOSE 8080
 
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/-/healthy"]
+
 USER app
 
 CMD ["python", "-m", "sagemcom_f3896_client.exporter", "-v"]

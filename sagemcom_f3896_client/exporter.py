@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+import signal
 import time
 import warnings
 from typing import cast
@@ -108,9 +109,14 @@ class Exporter:
         self.app.add_routes(
             [
                 web.get("/metrics", self.metrics),
+                web.get("/-/healthy", self.healthy),
                 web.get("/", self.index),
             ]
         )
+
+    async def healthy(self, _request: web.Request) -> web.Response:
+        """Return liveness status without contacting the modem."""
+        return web.Response(text="ok")
 
     async def run(self) -> None:
         """Start the exporter."""
@@ -120,9 +126,33 @@ class Exporter:
         # could also bind to a specific IP
         site = web.TCPSite(runner, None, port=self.port)
 
-        await site.start()
-        while True:
-            await asyncio.sleep(3600)
+        stop_event = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        registered_signals: list[signal.Signals] = []
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            try:
+                loop.add_signal_handler(sig, stop_event.set)
+                registered_signals.append(sig)
+            except NotImplementedError, RuntimeError:
+                pass
+
+        try:
+            await site.start()
+            await stop_event.wait()
+        finally:
+            for sig in registered_signals:
+                loop.remove_signal_handler(sig)
+            await runner.cleanup()
+            pending = [task for task in self.background_tasks if not task.done()]
+            if pending:
+                done, still_pending = await asyncio.wait(pending, timeout=5.0)
+                for task in done:
+                    if not task.cancelled():
+                        task.exception()
+                if still_pending:
+                    for task in still_pending:
+                        task.cancel()
+                    await asyncio.gather(*still_pending, return_exceptions=True)
 
     async def metrics(self, _request: web.Request) -> web.Response:
         """Gather metrics and return a built response"""
