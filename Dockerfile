@@ -13,13 +13,14 @@ FROM python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15e
 
 WORKDIR /usr/src/app
 
-# The pinned base predates the Alpine BusyBox and OpenSSL fixes.
-RUN apk add --no-cache \
-    'busybox>=1.37.0-r32' \
-    'busybox-binsh>=1.37.0-r32' \
-    'ssl_client>=1.37.0-r32' \
-    'libcrypto3>=3.5.10-r0' \
-    'libssl3>=3.5.10-r0'
+# Refresh the runtime packages while keeping the existing minimum versions.
+RUN apk upgrade --no-cache \
+    && apk add --no-cache \
+        'busybox>=1.37.0-r32' \
+        'busybox-binsh>=1.37.0-r32' \
+        'ssl_client>=1.37.0-r32' \
+        'libcrypto3>=3.5.10-r0' \
+        'libssl3>=3.5.10-r0'
 
 # The builder supplies the installed virtual environment. Keep pip out of the runtime.
 RUN python -m pip uninstall --yes pip \
