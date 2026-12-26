@@ -182,3 +182,45 @@ def test_build_client_requires_modem_password(monkeypatch):
     monkeypatch.delenv("MODEM_PASSWORD", raising=False)
     with pytest.raises(ValueError, match="MODEM_PASSWORD environment variable is not set"):
         build_client()
+
+
+@pytest.mark.asyncio
+async def test_empty_password_skips_login_and_raises():
+    received: list[str] = []
+
+    async def record_and_reject(request: web.Request) -> web.Response:
+        received.append(request.path)
+        return web.Response(status=401)
+
+    async def state(request: web.Request) -> web.Response:
+        received.append(request.path)
+        return web.json_response(
+            {
+                "cablemodem": {
+                    "bootFilename": "boot.bin",
+                    "docsisVersion": "3.1",
+                    "macAddress": "00:00:00:00:00:01",
+                    "serialNumber": "SERIAL0001",
+                    "upTime": 60,
+                    "accessAllowed": True,
+                    "status": "operational",
+                    "maxCPEs": 4,
+                    "baselinePrivacyEnabled": True,
+                }
+            }
+        )
+
+    app = web.Application()
+    app.router.add_post("/rest/v1/user/login", record_and_reject)
+    app.router.add_get("/rest/v1/system/info", record_and_reject)
+    app.router.add_get("/rest/v1/cablemodem/state_", state)
+    async with (
+        TestServer(app) as server,
+        SagemcomModemClient(str(server.make_url("/")), "") as client,
+    ):
+        with pytest.raises(LoginFailedException):
+            await client.system_info()
+        result = await client.system_state()
+        assert result.status == "operational"
+
+    assert received == ["/rest/v1/cablemodem/state_"]

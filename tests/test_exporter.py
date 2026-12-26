@@ -1,12 +1,287 @@
+import asyncio
+import datetime
+import os
+import signal
+import sys
+from pathlib import Path
 from typing import cast
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
+import aiohttp
 import pytest
-from aiohttp.test_utils import TestClient, TestServer
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer, unused_port
 from prometheus_client import REGISTRY, CollectorRegistry, Gauge
 
-from sagemcom_f3896_client.client import SagemcomModemSessionClient
-from sagemcom_f3896_client.exporter import Exporter
+from sagemcom_f3896_client.client import SagemcomModemClient, SagemcomModemSessionClient
+from sagemcom_f3896_client.exporter import Exporter, MetricUpdateFailedException
+from sagemcom_f3896_client.models import (
+    EventLogItem,
+    ModemATDMAUpstreamChannelResult,
+    ModemModeResult,
+    ModemQAMDownstreamChannelResult,
+    ModemServiceFlowResult,
+    ModemStateResult,
+    RegistrationResult,
+    SoftwareUpdateResult,
+    SystemInfoResult,
+    SystemProvisioningResponse,
+)
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _sample_state() -> ModemStateResult:
+    return ModemStateResult(
+        boot_file_name="boot.bin",
+        docsis_version="3.1",
+        mac_address="00:00:00:00:00:01",
+        serial_number="SERIAL0001",
+        up_time=1200,
+        access_allowed=True,
+        status="operational",
+        max_cpes=4,
+        baseline_privacy_enabled=True,
+    )
+
+
+def _sample_ds_channel(channel_id: int = 32) -> ModemQAMDownstreamChannelResult:
+    return ModemQAMDownstreamChannelResult(
+        channel_type="sc_qam",
+        channel_id=channel_id,
+        frequency=402_000_000,
+        rx_mer=38.0,
+        power=2.0,
+        lock_status=True,
+        corrected_errors=0,
+        uncorrected_errors=0,
+        snr=38,
+        modulation="qam_256",
+    )
+
+
+def _sample_us_channel(channel_id: int = 27) -> ModemATDMAUpstreamChannelResult:
+    return ModemATDMAUpstreamChannelResult(
+        channel_type="atdma",
+        channel_id=channel_id,
+        frequency=36_000_000,
+        lock_status=True,
+        power=42.0,
+        modulation="qam_64",
+        symbol_rate=5120,
+        t1_timeouts=0,
+        t2_timeouts=0,
+        t3_timeouts=0,
+        t4_timeouts=0,
+    )
+
+
+def _ds_profile_log(channel_id: int, profile: str = "1 2 3") -> EventLogItem:
+    return EventLogItem(
+        time=datetime.datetime(2026, 1, 1, 0, 0, tzinfo=datetime.UTC),
+        priority="notice",
+        message=(
+            f"DS profile assignment change. DS Chan ID: {channel_id}; "
+            f"Previous Profile: ; New Profile: {profile}.;"
+        ),
+    )
+
+
+def _us_profile_log(channel_id: int, profile: str = "1 2") -> EventLogItem:
+    return EventLogItem(
+        time=datetime.datetime(2026, 1, 1, 0, 1, tzinfo=datetime.UTC),
+        priority="notice",
+        message=(
+            f"US profile assignment change. US Chan ID: {channel_id}; "
+            f"Previous Profile: ; New Profile: {profile}.;"
+        ),
+    )
+
+
+def _make_fake_modem() -> Mock:
+    modem = Mock(spec=SagemcomModemSessionClient)
+    modem.system_info = AsyncMock(
+        return_value=SystemInfoResult(
+            model_name="F3896-LG",
+            software_version="1.0.0",
+            hardware_version="1.0",
+        )
+    )
+    modem.system_state = AsyncMock(return_value=_sample_state())
+    modem.modem_downstreams = AsyncMock(return_value=[_sample_ds_channel(32)])
+    modem.modem_primary_downstream = AsyncMock(return_value=_sample_ds_channel(32))
+    modem.modem_upstreams = AsyncMock(return_value=[_sample_us_channel(27)])
+    modem.modem_event_log = AsyncMock(return_value=[])
+    modem.modem_service_flows = AsyncMock(
+        return_value=[
+            ModemServiceFlowResult(
+                id=1,
+                direction="downstream",
+                max_traffic_rate=100_000_000,
+                max_traffic_burst=64_000,
+                min_reserved_rate=0,
+                max_concatenated_burst=0,
+                schedule_type="bestEffort",
+            )
+        ]
+    )
+    modem.modem_registration = AsyncMock(
+        return_value=RegistrationResult(registration_complete=True, downstream_locked=True)
+    )
+    modem.modem_software_update = AsyncMock(
+        return_value=SoftwareUpdateResult(status="complete_from_management")
+    )
+    modem.modem_mode = AsyncMock(return_value=ModemModeResult(enabled=True))
+    modem.system_provisioning = AsyncMock(
+        return_value=SystemProvisioningResponse(
+            provisioning_mode="disable",
+            mac_address="00:00:00:00:00:01",
+            ds_lite_enabled=False,
+        )
+    )
+    modem._logout = AsyncMock(return_value=None)
+    return modem
+
+
+def _modem_test_app(request_log: list[str], *, require_password: bool = True) -> web.Application:
+    async def login(request: web.Request) -> web.Response:
+        request_log.append(request.path)
+        body = await request.json()
+        if require_password and not body.get("password"):
+            return web.Response(status=401)
+        return web.json_response(
+            {"created": {"token": "fixture-token", "userLevel": "user", "userId": 1}}
+        )
+
+    async def logout(request: web.Request) -> web.Response:
+        request_log.append(request.path)
+        return web.Response(status=204)
+
+    async def system_info(request: web.Request) -> web.Response:
+        request_log.append(request.path)
+        return web.json_response(
+            {
+                "info": {
+                    "modelName": "F3896-LG",
+                    "softwareVersion": "1.0.0",
+                    "hardwareVersion": "1.0",
+                }
+            }
+        )
+
+    async def state(request: web.Request) -> web.Response:
+        request_log.append(request.path)
+        return web.json_response(
+            {
+                "cablemodem": {
+                    "bootFilename": "boot.bin",
+                    "docsisVersion": "3.1",
+                    "macAddress": "00:00:00:00:00:01",
+                    "serialNumber": "SERIAL0001",
+                    "upTime": 1200,
+                    "accessAllowed": True,
+                    "status": "operational",
+                    "maxCPEs": 4,
+                    "baselinePrivacyEnabled": True,
+                }
+            }
+        )
+
+    async def downstreams(request: web.Request) -> web.Response:
+        request_log.append(request.path)
+        return web.json_response(
+            {
+                "downstream": {
+                    "channels": [
+                        {
+                            "channelType": "sc_qam",
+                            "channelId": 32,
+                            "frequency": 402_000_000,
+                            "power": 2.0,
+                            "modulation": "qam_256",
+                            "snr": 38,
+                            "rxMer": 38.0,
+                            "correctedErrors": 0,
+                            "uncorrectedErrors": 0,
+                            "lockStatus": "locked",
+                        }
+                    ]
+                }
+            }
+        )
+
+    async def primary_downstream(request: web.Request) -> web.Response:
+        request_log.append(request.path)
+        return web.json_response(
+            {
+                "channel": {
+                    "channelType": "sc_qam",
+                    "channelId": 32,
+                    "frequency": 402_000_000,
+                    "power": 2.0,
+                    "modulation": "qam_256",
+                    "snr": 38,
+                    "rxMer": 38.0,
+                    "correctedErrors": 0,
+                    "uncorrectedErrors": 0,
+                    "lockStatus": "locked",
+                }
+            }
+        )
+
+    async def upstreams(request: web.Request) -> web.Response:
+        request_log.append(request.path)
+        return web.json_response({"upstream": {"channels": []}})
+
+    async def eventlog(request: web.Request) -> web.Response:
+        request_log.append(request.path)
+        return web.json_response({"eventlog": []})
+
+    async def serviceflows(request: web.Request) -> web.Response:
+        request_log.append(request.path)
+        return web.json_response({"serviceFlows": []})
+
+    async def registration(request: web.Request) -> web.Response:
+        request_log.append(request.path)
+        return web.json_response(
+            {"registration": {"registrationComplete": True, "downstreamLocked": True}}
+        )
+
+    async def softwareupdate(request: web.Request) -> web.Response:
+        request_log.append(request.path)
+        return web.json_response({"softwareUpdate": {"status": "complete_from_management"}})
+
+    async def modemmode(request: web.Request) -> web.Response:
+        request_log.append(request.path)
+        return web.json_response({"modemmode": {"enable": True}})
+
+    async def provisioning(request: web.Request) -> web.Response:
+        request_log.append(request.path)
+        return web.json_response(
+            {
+                "provisioning": {
+                    "mode": "disable",
+                    "macAddress": "00:00:00:00:00:01",
+                    "dsLite": {"enable": False},
+                }
+            }
+        )
+
+    app = web.Application()
+    app.router.add_post("/rest/v1/user/login", login)
+    app.router.add_delete("/rest/v1/user/{user}/token/{token}", logout)
+    app.router.add_get("/rest/v1/system/info", system_info)
+    app.router.add_get("/rest/v1/cablemodem/state_", state)
+    app.router.add_get("/rest/v1/cablemodem/downstream", downstreams)
+    app.router.add_get("/rest/v1/cablemodem/downstream/primary_", primary_downstream)
+    app.router.add_get("/rest/v1/cablemodem/upstream", upstreams)
+    app.router.add_get("/rest/v1/cablemodem/eventlog", eventlog)
+    app.router.add_get("/rest/v1/cablemodem/serviceflows", serviceflows)
+    app.router.add_get("/rest/v1/cablemodem/registration", registration)
+    app.router.add_get("/rest/v1/system/softwareupdate", softwareupdate)
+    app.router.add_get("/rest/v1/system/modemmode", modemmode)
+    app.router.add_get("/rest/v1/system/gateway/provisioning", provisioning)
+    return app
 
 
 @pytest.mark.asyncio
@@ -43,3 +318,276 @@ async def test_metrics_keep_previous_values_when_modem_request_times_out(has_pre
         ) in lines
         assert "# TYPE modem_update_total counter" in lines
         assert f'modem_update_total{{status="failed"}} {failed_before + 1}' in lines
+
+
+@pytest.mark.asyncio
+async def test_first_scrape_retains_profiles_when_event_log_returns_first(caplog):
+    caplog.set_level("INFO")
+    event_log_returned = asyncio.Event()
+    modem = _make_fake_modem()
+
+    async def fast_event_log():
+        event_log_returned.set()
+        return [_us_profile_log(27, "1 2"), _ds_profile_log(32, "1 2 3")]
+
+    async def delayed_downstreams():
+        await asyncio.wait_for(event_log_returned.wait(), timeout=2)
+        return [_sample_ds_channel(32)]
+
+    async def delayed_upstreams():
+        await asyncio.wait_for(event_log_returned.wait(), timeout=2)
+        return [_sample_us_channel(27)]
+
+    modem.modem_event_log = AsyncMock(side_effect=fast_event_log)
+    modem.modem_downstreams = AsyncMock(side_effect=delayed_downstreams)
+    modem.modem_upstreams = AsyncMock(side_effect=delayed_upstreams)
+
+    exporter = Exporter(cast(SagemcomModemSessionClient, modem), port=0)
+    exporter.registry = CollectorRegistry()
+
+    async with TestClient(TestServer(exporter.app)) as client:
+        response = await client.get("/metrics")
+        assert response.status == 200
+        text = await response.text()
+
+    assert "Dropping profile message for no longer present channel" not in caplog.text
+    for slot, profile in enumerate(["1.0", "2.0", "3.0"], start=1):
+        assert (
+            f'modem_channel_profile{{channel_id="32",direction="downstream",slot="{slot}"}} {profile}'
+            in text
+        )
+    for slot, profile in enumerate(["1.0", "2.0"], start=1):
+        assert (
+            f'modem_channel_profile{{channel_id="27",direction="upstream",slot="{slot}"}} {profile}'
+            in text
+        )
+
+    # Subsequent scrape where upstream channel 27 disappears should prune it on that scrape.
+    event_log_returned.clear()
+
+    async def empty_upstreams():
+        await asyncio.wait_for(event_log_returned.wait(), timeout=2)
+        return []
+
+    modem.modem_upstreams = AsyncMock(side_effect=empty_upstreams)
+    async with TestClient(TestServer(exporter.app)) as client:
+        response = await client.get("/metrics")
+        assert response.status == 200
+        text2 = await response.text()
+
+    assert 'channel_id="32",direction="downstream"' in text2
+    assert 'channel_id="27",direction="upstream"' not in text2
+
+
+@pytest.mark.asyncio
+async def test_failed_scrape_keeps_profile_messages_and_previous_logs_intact():
+    modem = _make_fake_modem()
+    initial_log = _ds_profile_log(32, "1 2 3")
+    modem.modem_event_log = AsyncMock(return_value=[initial_log])
+    exporter = Exporter(cast(SagemcomModemSessionClient, modem), port=0)
+    exporter.registry = CollectorRegistry()
+
+    await exporter.update_metrics()
+    assert len(exporter.profile_messages) == 1
+    assert exporter.previous_logs == {initial_log}
+
+    event_log_returned = asyncio.Event()
+    new_log = _us_profile_log(27, "1 2")
+
+    async def second_event_log():
+        event_log_returned.set()
+        return [new_log, initial_log]
+
+    async def failing_downstreams():
+        await asyncio.wait_for(event_log_returned.wait(), timeout=2)
+        raise TimeoutError
+
+    modem.modem_event_log = AsyncMock(side_effect=second_event_log)
+    modem.modem_downstreams = AsyncMock(side_effect=failing_downstreams)
+
+    with pytest.raises(MetricUpdateFailedException):
+        await exporter.update_metrics()
+
+    assert len(exporter.profile_messages) == 1
+    assert exporter.previous_logs == {initial_log}
+
+
+@pytest.mark.asyncio
+async def test_health_route_returns_200_without_calling_modem():
+    modem = Mock(spec=SagemcomModemSessionClient)
+    exporter = Exporter(cast(SagemcomModemSessionClient, modem), port=0)
+
+    async with TestClient(TestServer(exporter.app)) as client:
+        response = await client.get("/-/healthy")
+        assert response.status == 200
+        assert (await response.text()).strip().lower() == "ok"
+
+    assert modem.mock_calls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT], ids=["sigterm", "sigint"])
+async def test_exporter_run_handles_signal_and_drains_background_tasks(sig: signal.Signals):
+    port = unused_port()
+    modem = _make_fake_modem()
+    exporter = Exporter(cast(SagemcomModemSessionClient, modem), port=port)
+
+    task_started = asyncio.Event()
+    task_finished = False
+
+    async def pending_logout() -> None:
+        nonlocal task_finished
+        task_started.set()
+        await asyncio.sleep(0.05)
+        task_finished = True
+
+    bg_task = asyncio.create_task(pending_logout())
+    bg_task.add_done_callback(exporter.background_tasks.discard)
+    exporter.background_tasks.add(bg_task)
+    await task_started.wait()
+
+    run_task = asyncio.create_task(exporter.run())
+    try:
+        async with aiohttp.ClientSession() as session:
+            for _ in range(50):
+                try:
+                    async with session.get(f"http://127.0.0.1:{port}/-/healthy") as resp:
+                        assert resp.status == 200
+                        break
+                except aiohttp.ClientConnectorError:
+                    await asyncio.sleep(0.02)
+            else:
+                pytest.fail("Exporter did not start listening on /-/healthy")
+
+        assert signal.getsignal(sig) != signal.SIG_DFL, (
+            f"No signal handler registered for {sig.name}"
+        )
+        os.kill(os.getpid(), sig)
+        await asyncio.wait_for(run_task, timeout=2.0)
+
+        assert task_finished is True
+        async with aiohttp.ClientSession() as session:
+            with pytest.raises(aiohttp.ClientConnectorError):
+                await session.get(f"http://127.0.0.1:{port}/-/healthy")
+    finally:
+        if not run_task.done():
+            run_task.cancel()
+            await asyncio.gather(run_task, return_exceptions=True)
+        if not bg_task.done():
+            bg_task.cancel()
+            await asyncio.gather(bg_task, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_exporter_process_serves_healthy_and_exits_zero_on_sigterm():
+    request_log: list[str] = []
+    port = unused_port()
+
+    async with TestServer(_modem_test_app(request_log)) as modem_server:
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-m",
+            "sagemcom_f3896_client.exporter",
+            "-p",
+            str(port),
+            "-u",
+            str(modem_server.make_url("/")),
+            "--password",
+            "test-password",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        try:
+            async with aiohttp.ClientSession() as session:
+                for _ in range(100):
+                    if proc.returncode is not None:
+                        _, stderr = await proc.communicate()
+                        pytest.fail(f"Exporter exited early ({proc.returncode}): {stderr.decode()}")
+                    try:
+                        async with session.get(f"http://127.0.0.1:{port}/-/healthy") as resp:
+                            assert resp.status == 200
+                            break
+                    except aiohttp.ClientConnectorError:
+                        await asyncio.sleep(0.05)
+                else:
+                    pytest.fail("Exporter subprocess never responded on /-/healthy")
+
+                assert request_log == []
+                async with session.get(f"http://127.0.0.1:{port}/metrics") as resp:
+                    assert resp.status == 200
+
+            proc.terminate()
+            await asyncio.wait_for(proc.wait(), timeout=5.0)
+            assert proc.returncode == 0
+        finally:
+            if proc.returncode is None:
+                proc.kill()
+                await proc.wait()
+
+
+def test_dockerfile_defines_healthcheck():
+    dockerfile = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
+    healthcheck_lines = [
+        line for line in dockerfile.splitlines() if line.startswith("HEALTHCHECK ")
+    ]
+    assert healthcheck_lines, "Dockerfile must define a HEALTHCHECK instruction"
+    assert "/-/healthy" in dockerfile
+    assert "wget" in dockerfile
+
+
+@pytest.mark.asyncio
+async def test_scrape_starts_unauthenticated_telemetry_without_waiting_for_system_info():
+    unauthenticated_started = asyncio.Event()
+    modem = _make_fake_modem()
+
+    async def slow_system_info():
+        await asyncio.wait_for(unauthenticated_started.wait(), timeout=1.0)
+        return SystemInfoResult(
+            model_name="F3896-LG",
+            software_version="1.0.0",
+            hardware_version="1.0",
+        )
+
+    async def fast_state():
+        unauthenticated_started.set()
+        return _sample_state()
+
+    modem.system_info = AsyncMock(side_effect=slow_system_info)
+    modem.system_state = AsyncMock(side_effect=fast_state)
+
+    exporter = Exporter(cast(SagemcomModemSessionClient, modem), port=0)
+    exporter.registry = CollectorRegistry()
+
+    async with asyncio.timeout(1.0):
+        await exporter.update_metrics()
+
+    samples = {
+        sample.name: sample.labels
+        for metric in exporter.registry.collect()
+        for sample in metric.samples
+        if sample.name == "modem_info"
+    }
+    assert samples["modem_info"]["software_version"] == "1.0.0"
+    assert samples["modem_info"]["hardware_version"] == "1.0"
+
+
+@pytest.mark.asyncio
+async def test_exporter_scrape_with_empty_password_skips_login_attempt():
+    request_log: list[str] = []
+    async with (
+        TestServer(_modem_test_app(request_log)) as modem_server,
+        SagemcomModemClient(str(modem_server.make_url("/")), "") as client,
+    ):
+        exporter = Exporter(client, port=0)
+        exporter.registry = CollectorRegistry()
+        async with TestClient(TestServer(exporter.app)) as http_client:
+            response = await http_client.get("/metrics")
+            assert response.status == 200
+            text = await response.text()
+
+    assert "/rest/v1/user/login" not in request_log
+    assert "/rest/v1/system/info" not in request_log
+    assert "/rest/v1/cablemodem/state_" in request_log
+    assert "modem_info{" in text
+    assert "software_version" not in text
+    assert "hardware_version" not in text
