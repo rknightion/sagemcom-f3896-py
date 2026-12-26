@@ -42,6 +42,7 @@ from sagemcom_f3896_client.models import (
     ModemOFDMAUpstreamChannelResult,
     ModemOFDMDownstreamChannelResult,
     ModemQAMDownstreamChannelResult,
+    SystemInfoResult,
 )
 from sagemcom_f3896_client.profile_messages import ProfileMessageStore
 
@@ -246,18 +247,8 @@ class Exporter:
 
             # gather metrics in parallel
             try:
-                # system_info requires auth and may fail without a password
-                try:
-                    system_info = await self.client.system_info()
-                except (
-                    aiohttp.ClientResponseError,
-                    LoginFailedException,
-                    AssertionError,
-                ):
-                    LOG.debug("system_info unavailable (requires auth), skipping")
-                    system_info = None
-
                 # Retain the result type of each call beyond gather's fixed-arity overloads.
+                system_info_task = asyncio.create_task(self.__fetch_system_info())
                 state_task = asyncio.create_task(self.client.system_state())
                 downstream_task = asyncio.create_task(
                     self.__update_downstream_channel_metrics(registry)
@@ -272,6 +263,7 @@ class Exporter:
                 mode_task = asyncio.create_task(self.client.modem_mode())
                 provisioning_task = asyncio.create_task(self.client.system_provisioning())
                 await asyncio.gather(
+                    system_info_task,
                     state_task,
                     downstream_task,
                     upstream_task,
@@ -282,6 +274,7 @@ class Exporter:
                     mode_task,
                     provisioning_task,
                 )
+                system_info = system_info_task.result()
                 state = state_task.result()
                 self.__log_based_metrics(registry, logs_task.result())
                 service_flows = flows_task.result()
@@ -366,6 +359,18 @@ class Exporter:
                 task = asyncio.create_task(self.client._logout())
                 task.add_done_callback(self.background_tasks.discard)
                 self.background_tasks.add(task)
+
+    async def __fetch_system_info(self) -> SystemInfoResult | None:
+        # system_info requires auth and may fail without a password
+        try:
+            return await self.client.system_info()
+        except (
+            aiohttp.ClientResponseError,
+            LoginFailedException,
+            AssertionError,
+        ):
+            LOG.debug("system_info unavailable (requires auth), skipping")
+            return None
 
     async def __update_upstream_channel_metrics(self, registry: CollectorRegistry):
         metric_upstream_frequency = Gauge(
