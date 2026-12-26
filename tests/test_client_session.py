@@ -12,20 +12,26 @@ LOGIN_RESULT = {"created": {"token": "fixture", "userLevel": "user", "userId": 1
 
 
 @pytest.mark.asyncio
-async def test_connect_non_existent_host():
-    """Connect to a non-responding IP and ensure we observe the timeout."""
-    with pytest.raises(asyncio.TimeoutError):
-        async with SagemcomModemClient("http://192.0.2.0", "DEADBEEF", timeout=0.1) as client:
+async def test_client_timeout():
+    # The watchdog sits outside the exception check so it cannot satisfy it.
+    async with (
+        asyncio.timeout(5),
+        SagemcomModemClient("http://192.0.2.0", "DEADBEEF", timeout=0.5) as client,
+    ):
+        with pytest.raises(TimeoutError):
             await client.modem_downstreams()
 
 
 @pytest.mark.asyncio
-async def test_connect_non_existent_host__login_required():
-    """Connect to a non-responding IP and ensure we observe the timeout."""
-    with pytest.raises((asyncio.TimeoutError, LoginFailedException)):
-        async with SagemcomModemClient("http://192.0.2.0", "DEADBEEF", timeout=0.1) as client:
-            # unreachable IP so this is safe
-            await client.system_reboot()
+async def test_client_timeout_during_login():
+    async with (
+        asyncio.timeout(5),
+        SagemcomModemClient("http://192.0.2.0", "DEADBEEF", timeout=0.5) as client,
+    ):
+        with pytest.raises(
+            LoginFailedException, check=lambda error: isinstance(error.__cause__, TimeoutError)
+        ):
+            await client.system_info()
 
 
 @pytest.mark.asyncio
