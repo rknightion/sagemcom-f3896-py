@@ -13,51 +13,60 @@ def format_log_entries(logs: list[EventLogItem]):
 
 
 def index_template(logs: list[EventLogItem]) -> str:
-    return f"""<html>
-            <head><title>Sagemcom F3896</title></head>
-            <style>
-                body {{
-                    font-family: helvetica, arial, sans-serif;
-                }}
+    return f"""<!DOCTYPE html>
+        <html lang="en">
+            <head>
+                <meta charset="utf-8">
+                <meta name="viewport" content="width=device-width, initial-scale=1">
+                <title>Sagemcom F3896</title>
+                <style>
+                    body {{
+                        font-family: helvetica, arial, sans-serif;
+                    }}
 
-                strong {{
-                    font-weight: bold;
-                }}
+                    strong {{
+                        font-weight: bold;
+                    }}
 
-                table {{
-                    font-size: 75%;
-                }}
+                    table {{
+                        font-size: 75%;
+                    }}
 
-                caption {{
-                    font-weight: bold;
-                    padding: 0 0.5em 0.5em;
-                    text-align: left;
-                }}
+                    caption {{
+                        font-weight: bold;
+                        padding: 0 0.5em 0.5em;
+                        text-align: left;
+                    }}
 
-                thead th {{
-                    font-weight: bold;
-                    padding: 0.5em;
-                    text-align: left;
-                }}
+                    thead th {{
+                        font-weight: bold;
+                        padding: 0.5em;
+                        text-align: left;
+                    }}
 
-                td {{
-                    padding: 0 0.5em;
-                }}
-            </style>
+                    td {{
+                        padding: 0 0.5em;
+                    }}
+                </style>
+            </head>
             <body>
-                <h1>SagemCom F3896</h1>
-                <p><a href="/metrics">Metrics</a></p>
-                <table>
-                    <caption>Event log</caption>
-                    <thead>
-                    <tr><th scope="col">Time</th><th scope="col">Priority</th><th scope="col">Message</th></tr>
-                    </thead>
-                    <tbody>
-                    {"".join(list(format_log_entries(logs)))}
-                    </tbody>
-                </table>
-                <p>
-                    <small>F3896 exporter <a href="https://github.com/rknightion/sagemcom-f3896-py">github.com/rknightion/sagemcom-f3896-py</a></small>
-                </p>
+                <main>
+                    <h1>SagemCom F3896</h1>
+                    <p><a href="/metrics">Metrics</a></p>
+                    <table>
+                        <caption>Event log</caption>
+                        <thead>
+                        <tr><th scope="col">Time</th><th scope="col">Priority</th><th scope="col">Message</th></tr>
+                        </thead>
+                        <tbody>
+                        {"".join(list(format_log_entries(logs)))}
+                        </tbody>
+                    </table>
+                </main>
+                <footer>
+                    <p>
+                        <small>F3896 exporter <a href="https://github.com/rknightion/sagemcom-f3896-py">github.com/rknightion/sagemcom-f3896-py</a></small>
+                    </p>
+                </footer>
             </body>
         </html>"""
