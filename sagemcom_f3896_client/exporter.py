@@ -14,7 +14,16 @@ import aiohttp
 import click
 from aiohttp import web
 from prometheus_async import aio
-from prometheus_client import REGISTRY, CollectorRegistry, Counter, Gauge, Info, Summary
+from prometheus_client import (
+    CONTENT_TYPE_LATEST,
+    REGISTRY,
+    CollectorRegistry,
+    Counter,
+    Gauge,
+    Info,
+    Summary,
+    generate_latest,
+)
 
 from sagemcom_f3896_client import templates
 from sagemcom_f3896_client.client import SagemcomModemClient, SagemcomModemSessionClient
@@ -128,14 +137,11 @@ class Exporter:
         except MetricUpdateFailedException:
             pass
 
-        # from aiohttp support in prometheus-async
-        generate, _ = aio.web._choose_generator("*/*")
-        # Join the two registries
-        # FIXME: Less hacky way of ensuring the content is OK
+        registry = CollectorRegistry()
+        registry.register(self.registry)
+        registry.register(REGISTRY)
         return web.Response(
-            body=generate(self.registry).decode("utf-8").strip()
-            + "\n"
-            + generate(REGISTRY).decode("utf-8")
+            body=generate_latest(registry), headers={"Content-Type": CONTENT_TYPE_LATEST}
         )
 
     @aio.time(MODEM_METRICS_DURATION)

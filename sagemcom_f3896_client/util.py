@@ -13,6 +13,7 @@ def build_client(*args, **kwargs):
         modem_url = "https://192.168.100.1"
 
     modem_password = os.environ.get("MODEM_PASSWORD")
-    assert modem_password, "MODEM_PASSWORD environment variable is not set"
+    if not modem_password:
+        raise ValueError("MODEM_PASSWORD environment variable is not set")
 
     return SagemcomModemClient(modem_url, modem_password, *args, **kwargs)

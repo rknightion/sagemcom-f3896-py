@@ -8,7 +8,6 @@ from sagemcom_f3896_client.util import build_client
 from tests.util import requires_modem_password
 
 logging.basicConfig(level=logging.DEBUG)
-LOG = logging.getLogger(__name__)
 
 
 @requires_modem_password()
@@ -53,10 +52,8 @@ async def test_create_tokens__logged_in(caplog):
     client_wrapper = build_client()
     async with client_wrapper as client:
         await client._login()
-        LOG.debug("Token: %s", client.authorization.token)
         # static user id used on Ziggo variety of modem
         token = await client.user_tokens(3, client.password)
-        LOG.debug("New token: %s", client.authorization.token)
 
         assert client.authorization.token == token.token
 
