@@ -90,6 +90,9 @@ class SagemcomModemSessionClient:
         }
 
     async def _login(self) -> UserAuthorisationResult:
+        if not self.password:
+            raise LoginFailedException("Modem password is not configured")
+
         LOG.debug("Attempting modem login")
 
         payload = {"password": self.password}
@@ -183,6 +186,8 @@ class SagemcomModemSessionClient:
         if not disable_auth and requires_auth(path):
             authorization = self.authorization
             if authorization is None:
+                if not self.password:
+                    raise LoginFailedException("Modem password is not configured")
                 async with self.__login_semaphore:
                     authorization = self.authorization
                     if authorization is None:

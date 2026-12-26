@@ -51,7 +51,7 @@ services:
           memory: 128M
 ```
 
-Scrape `http://<exporter-host>:8080/metrics` from Prometheus, or open `http://<exporter-host>:8080/` in a browser for the modem event log view.
+Scrape `http://<exporter-host>:8080/metrics` from Prometheus, open `http://<exporter-host>:8080/` in a browser for the modem event log view, or probe `http://<exporter-host>:8080/-/healthy` for a liveness check that does not contact the modem.
 
 ### Local checkout with uv
 
@@ -77,7 +77,7 @@ uv run --locked f3896-cli status
 | --- | --- | --- | --- |
 | `-u`, `--base-url` | `MODEM_URL` | `https://192.168.100.1` | Modem base URL (self-signed HTTPS accepted) |
 | `--password` | `MODEM_PASSWORD` | `""` | Modem web interface password for authenticated endpoints |
-| `-p`, `--port` | - | `8080` | HTTP listen port for `/metrics` and `/` |
+| `-p`, `--port` | - | `8080` | HTTP listen port for `/metrics`, `/` and `/-/healthy` |
 | `--include-login-messages` | - | `false` | Include modem login entries in the HTML event log page |
 | `-v`, `--verbose` | - | `0` | Enable debug logging for requests and scrapes |
 
