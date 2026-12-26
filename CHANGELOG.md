@@ -6,6 +6,16 @@
   * Improved tests of channel profile store.
   * **removed `modem_downstream_errors` and `modem_upstream_timeouts`.
 
+## [0.8.3](https://github.com/rknightion/sagemcom-f3896-py/compare/v0.8.2...v0.8.3) (2026-12-26)
+
+
+### Bug Fixes
+
+* **cli:** fix logs JSON/BBCode output, read-only password handling, and global flags ([#357](https://github.com/rknightion/sagemcom-f3896-py/issues/357)) ([f0274f4](https://github.com/rknightion/sagemcom-f3896-py/commit/f0274f47326dee3d9c39a424c92c96a53df03dac))
+* **exporter:** decouple event-log pruning, add /-/healthy & signal shutdown, and avoid blocking unauth telemetry ([#354](https://github.com/rknightion/sagemcom-f3896-py/issues/354)) ([96ead4b](https://github.com/rknightion/sagemcom-f3896-py/commit/96ead4b83136bd1a3c973036ee8e677d6d962b6b))
+* **templates:** escape modem event log fields in HTML table cells ([#359](https://github.com/rknightion/sagemcom-f3896-py/issues/359)) ([b055b35](https://github.com/rknightion/sagemcom-f3896-py/commit/b055b353001dceacd854b1e287fd6057d47a0dd0))
+* **web:** add HTML5 document structure, landmarks, and semantic log table markup ([#352](https://github.com/rknightion/sagemcom-f3896-py/issues/352)) ([6a726c8](https://github.com/rknightion/sagemcom-f3896-py/commit/6a726c83072c2a68da043a4003540723f427a394))
+
 ## [0.8.2](https://github.com/rknightion/sagemcom-f3896-py/compare/v0.8.1...v0.8.2) (2026-12-26)
 
 
