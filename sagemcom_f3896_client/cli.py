@@ -3,6 +3,7 @@ import datetime
 import json
 import re
 import time
+from dataclasses import dataclass
 from typing import cast
 
 import aiohttp
@@ -17,9 +18,24 @@ RE_MAC_ADDRESS: re.Pattern = re.compile(
 )
 
 
-async def print_downstreams():
+@dataclass
+class _CliConfig:
+    base_url: str | None = None
+    password: str | None = None
+
+
+def _get_config(ctx: click.Context) -> _CliConfig:
+    if isinstance(ctx.obj, _CliConfig):
+        return ctx.obj
+    return _CliConfig()
+
+
+async def print_downstreams(
+    base_url: str | None = None,
+    password: str | None = None,
+) -> None:
     """Print the downstream channels of the modem."""
-    async with build_client() as client:
+    async with build_client(base_url=base_url, password=password, require_password=False) as client:
         primary = await client.modem_primary_downstream()
 
         for ch in await client.modem_downstreams():
@@ -39,8 +55,11 @@ async def print_downstreams():
                     )
 
 
-async def print_upstreams():
-    async with build_client() as client:
+async def print_upstreams(
+    base_url: str | None = None,
+    password: str | None = None,
+) -> None:
+    async with build_client(base_url=base_url, password=password, require_password=False) as client:
         for ch in await client.modem_upstreams():
             lock_status = "locked" if ch.lock_status else "unlocked"
             match ch.channel_type:
@@ -60,9 +79,14 @@ async def print_log(
     dump_bbcode: bool = False,
     limit: int = 10,
     remove_mac: bool = False,
-):
+    base_url: str | None = None,
+    password: str | None = None,
+) -> None:
     """(pretty) print the modem log."""
-    async with build_client() as client:
+    if dump_json and dump_bbcode:
+        raise click.UsageError("Cannot combine --dump-json and --dump-bbcode.")
+
+    async with build_client(base_url=base_url, password=password, require_password=False) as client:
         entries = await client.modem_event_log()
 
         def clean_message(entry: EventLogItem) -> str:
@@ -75,44 +99,63 @@ async def print_log(
         if limit > 0:
             entries = entries[:limit]
 
-        for entry in entries:
-            match entry.priority:
-                case "critical":
-                    priority = click.style(f"{entry.priority:<9}", fg="red", bold=True)
-                case "error":
-                    priority = click.style(f"{entry.priority:<9}", fg="red")
-                case "notice":
-                    priority = click.style(f"{entry.priority:<9}", fg="green")
-                case _:
-                    priority = entry.priority
-
-            click.echo(f"{entry.time.ctime()} {priority} {clean_message(entry)}")
-
         if dump_bbcode:
             click.echo("[table border=1 width=800 cellpadding=2 bordercolor=#000000]")
             click.echo(
                 "  [tr][td][b]Time[/b][/td][td][b]Priority[/b][/td][td][b]Message[/b][/td][/tr]"
             )
             for entry in entries:
+                priority_cell = (
+                    f"[b]{entry.priority}[/b]" if entry.priority == "critical" else entry.priority
+                )
                 click.echo(
-                    f"  [tr][td]{entry.time.ctime()}[/td][td]{f'[b]{priority}[/b]' if priority == 'critical' else 'critical'}[/td][td]{clean_message(entry)}[/td][/tr]"
+                    f"  [tr][td]{entry.time.ctime()}[/td][td]{priority_cell}[/td][td]{clean_message(entry)}[/td][/tr]"
                 )
             click.echo("[/table]")
+        elif dump_json:
+            click.echo(
+                json.dumps(
+                    [
+                        {
+                            "time": entry.time.isoformat(),
+                            "priority": entry.priority,
+                            "message": clean_message(entry),
+                        }
+                        for entry in entries
+                    ]
+                )
+            )
+        else:
+            for entry in entries:
+                match entry.priority:
+                    case "critical":
+                        priority = click.style(f"{entry.priority:<9}", fg="red", bold=True)
+                    case "error":
+                        priority = click.style(f"{entry.priority:<9}", fg="red")
+                    case "notice":
+                        priority = click.style(f"{entry.priority:<9}", fg="green")
+                    case _:
+                        priority = entry.priority
 
-        if dump_json:
-            click.echo(json.dumps([e.message for e in entries]))
+                click.echo(f"{entry.time.ctime()} {priority} {clean_message(entry)}")
 
 
-async def print_status():
-    async with build_client() as client:
+async def print_status(
+    base_url: str | None = None,
+    password: str | None = None,
+) -> None:
+    async with build_client(base_url=base_url, password=password, require_password=False) as client:
         system_state = await client.system_state()
-        system_info = await client.system_info()
+        system_info = await client.system_info() if client.password else None
+        model_name = system_info.model_name if system_info else "unavailable"
+        hardware_version = system_info.hardware_version if system_info else "unavailable"
+        software_version = system_info.software_version if system_info else "unavailable"
         click.echo("| ---------------- | ---------------------------- |")
-        click.echo(f"| Model            | {system_info.model_name:>28} |")
+        click.echo(f"| Model            | {model_name:>28} |")
         click.echo(f"| MAC address      | {system_state.mac_address:>28} |")
         click.echo(f"| Serial number    | {system_state.serial_number:>28} |")
-        click.echo(f"| Hardware version | {system_info.hardware_version:>28} |")
-        click.echo(f"| Software version | {system_info.software_version:>28} |")
+        click.echo(f"| Hardware version | {hardware_version:>28} |")
+        click.echo(f"| Software version | {software_version:>28} |")
         uptime = datetime.timedelta(seconds=system_state.up_time)
         click.echo(f"| Uptime           | {uptime!s:>28} |")
         click.echo(f"| Boot file        | {system_state.boot_file_name:>28} |")
@@ -123,8 +166,11 @@ async def print_status():
         click.echo("| ---------------- | ---------------------------- |")
 
 
-async def print_service_flows():
-    async with build_client() as client:
+async def print_service_flows(
+    base_url: str | None = None,
+    password: str | None = None,
+) -> None:
+    async with build_client(base_url=base_url, password=password, require_password=False) as client:
         service_flows = await client.modem_service_flows()
         click.echo(
             "| ------ | ---------- | ---------------- | ------ | ---- | ------- | ------------- |"
@@ -145,13 +191,26 @@ async def print_service_flows():
         )
 
 
-async def do_reboot():
+async def do_reboot(
+    base_url: str | None = None,
+    password: str | None = None,
+) -> None:
     t0 = time.time()
-    click.echo("Rebooting modem...")
-    async with build_client(timeout=30) as client:
+    async with build_client(
+        base_url=base_url,
+        password=password,
+        require_password=True,
+        timeout=30,
+    ) as client:
+        click.echo("Rebooting modem...")
         await client.system_reboot()
     click.echo(f"Modem rebooted in {time.time() - t0:.2f}s")
-    async with build_client(timeout=1) as client:
+    async with build_client(
+        base_url=base_url,
+        password=password,
+        require_password=True,
+        timeout=1,
+    ) as client:
         had_failure = False
 
         width = 0
@@ -176,13 +235,33 @@ async def do_reboot():
         click.echo(f"Modem is back online after {time.time() - t0:.2f}s")
 
 
-@click.option("-v", "--verbose", count=True)
 @click.group()
-def cli(verbose):
+@click.option("-v", "--verbose", count=True)
+@click.option(
+    "-u",
+    "--base-url",
+    envvar="MODEM_URL",
+    default=None,
+    help="URL to modem - default from MODEM_URL",
+)
+@click.option(
+    "--password",
+    envvar="MODEM_PASSWORD",
+    default=None,
+    help="Password - default from MODEM_PASSWORD",
+)
+@click.pass_context
+def cli(
+    ctx: click.Context,
+    verbose: int,
+    base_url: str | None,
+    password: str | None,
+) -> None:
     if verbose > 0:
         import logging
 
         logging.basicConfig(level=logging.DEBUG)
+    ctx.obj = _CliConfig(base_url=base_url, password=password)
 
 
 @click.option("--dump-json/--no-dump-json", default=False)
@@ -190,45 +269,68 @@ def cli(verbose):
 @click.option("--limit", default=999)
 @click.option("--remove-mac/--print-mac", default=True)
 @cli.command()
+@click.pass_context
 def logs(
+    ctx: click.Context,
     dump_json: bool = False,
     dump_bbcode: bool = False,
     limit: int = 10,
     remove_mac: bool = False,
-):
+) -> None:
+    if dump_json and dump_bbcode:
+        raise click.UsageError("Cannot combine --dump-json and --dump-bbcode.")
+
+    cfg = _get_config(ctx)
     asyncio.run(
         print_log(
             dump_json=dump_json,
             dump_bbcode=dump_bbcode,
             limit=limit,
             remove_mac=remove_mac,
+            base_url=cfg.base_url,
+            password=cfg.password,
         )
     )
 
 
 @cli.command()
-def downstreams():
-    asyncio.run(print_downstreams())
+@click.pass_context
+def downstreams(ctx: click.Context) -> None:
+    cfg = _get_config(ctx)
+    asyncio.run(print_downstreams(base_url=cfg.base_url, password=cfg.password))
 
 
 @cli.command()
-def upstreams():
-    asyncio.run(print_upstreams())
+@click.pass_context
+def upstreams(ctx: click.Context) -> None:
+    cfg = _get_config(ctx)
+    asyncio.run(print_upstreams(base_url=cfg.base_url, password=cfg.password))
 
 
 @cli.command()
-def status():
-    asyncio.run(print_status())
+@click.pass_context
+def status(ctx: click.Context) -> None:
+    cfg = _get_config(ctx)
+    asyncio.run(print_status(base_url=cfg.base_url, password=cfg.password))
 
 
 @cli.command()
-def service_flows():
-    asyncio.run(print_service_flows())
+@click.pass_context
+def service_flows(ctx: click.Context) -> None:
+    cfg = _get_config(ctx)
+    asyncio.run(print_service_flows(base_url=cfg.base_url, password=cfg.password))
 
 
 @cli.command()
-def reboot():
-    asyncio.run(do_reboot())
+@click.pass_context
+def reboot(ctx: click.Context) -> None:
+    cfg = _get_config(ctx)
+    try:
+        asyncio.run(do_reboot(base_url=cfg.base_url, password=cfg.password))
+    except ValueError as error:
+        raise click.ClickException(
+            "Password is required for reboot. Pass --password or set MODEM_PASSWORD."
+        ) from error
 
 
 if __name__ == "__main__":

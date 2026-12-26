@@ -71,6 +71,8 @@ uv run --locked f3896-cli status
 
 ## Configuration
 
+`-u`, `--base-url`, `--password` and `-v`, `--verbose` apply to both the exporter and `f3896-cli`; `-p`, `--port` and `--include-login-messages` apply to the exporter only.
+
 | Setting | Environment variable | Default | Purpose |
 | --- | --- | --- | --- |
 | `-u`, `--base-url` | `MODEM_URL` | `https://192.168.100.1` | Modem base URL (self-signed HTTPS accepted) |
@@ -91,7 +93,7 @@ The exporter updates metrics on each Prometheus scrape (with a 10-second scrape 
 
 ## CLI commands
 
-Run via `uv run --locked f3896-cli <command>` or `uv run --locked python -m sagemcom_f3896_client.cli <command>`:
+Run via `uv run --locked f3896-cli [OPTIONS] <command>` or `uv run --locked python -m sagemcom_f3896_client.cli [OPTIONS] <command>`. Read-only commands run without a password (`status` displays authenticated-only fields as `unavailable`), while `reboot` requires `--password` or `MODEM_PASSWORD`.
 
 | Command | What it does |
 | --- | --- |
