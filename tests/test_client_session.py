@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import asynccontextmanager
 
 import pytest
 from aiohttp import web
@@ -11,27 +12,46 @@ from sagemcom_f3896_client.util import build_client
 LOGIN_RESULT = {"created": {"token": "fixture", "userLevel": "user", "userId": 1}}
 
 
+@asynccontextmanager
+async def silent_modem():
+    received = []
+
+    async def stall(request: web.Request) -> web.Response:
+        received.append(request.path)
+        return await asyncio.Future()
+
+    app = web.Application()
+    app.router.add_get("/rest/v1/cablemodem/downstream", stall)
+    app.router.add_post("/rest/v1/user/login", stall)
+    async with TestServer(app) as server:
+        yield str(server.make_url("/")), received
+
+
 @pytest.mark.asyncio
 async def test_client_timeout():
     # The watchdog sits outside the exception check so it cannot satisfy it.
     async with (
+        silent_modem() as (url, received),
         asyncio.timeout(5),
-        SagemcomModemClient("http://192.0.2.0", "DEADBEEF", timeout=0.5) as client,
+        SagemcomModemClient(url, "test", timeout=0.5) as client,
     ):
         with pytest.raises(TimeoutError):
             await client.modem_downstreams()
+    assert received == ["/rest/v1/cablemodem/downstream"]
 
 
 @pytest.mark.asyncio
 async def test_client_timeout_during_login():
     async with (
+        silent_modem() as (url, received),
         asyncio.timeout(5),
-        SagemcomModemClient("http://192.0.2.0", "DEADBEEF", timeout=0.5) as client,
+        SagemcomModemClient(url, "test", timeout=0.5) as client,
     ):
         with pytest.raises(
             LoginFailedException, check=lambda error: isinstance(error.__cause__, TimeoutError)
         ):
             await client.system_info()
+    assert received == ["/rest/v1/user/login"]
 
 
 @pytest.mark.asyncio
