@@ -1,15 +1,18 @@
+import html
+from collections.abc import Iterator
+
 from sagemcom_f3896_client.models import EventLogItem
 
 
-def format_log_entries(logs: list[EventLogItem]):
+def format_log_entries(logs: list[EventLogItem]) -> Iterator[str]:
     for entry in logs:
-        yield f"{' ' * 8}<tr><td>{entry.time.ctime()}</td><td>"
-        if entry.priority == "error":
-            yield f"<strong>{entry.priority}</strong>"
-        else:
-            yield entry.priority
-
-        yield f"</td><td>{entry.message}</td></tr>"
+        time_text = html.escape(entry.time.ctime(), quote=True)
+        priority_text = html.escape(entry.priority, quote=True)
+        message_text = html.escape(entry.message, quote=True)
+        priority_cell = (
+            f"<strong>{priority_text}</strong>" if entry.priority == "error" else priority_text
+        )
+        yield f"{' ' * 8}<tr><td>{time_text}</td><td>{priority_cell}</td><td>{message_text}</td></tr>"
 
 
 def index_template(logs: list[EventLogItem]) -> str:
