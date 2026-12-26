@@ -235,7 +235,7 @@ class Exporter:
                 upstream_task = asyncio.create_task(
                     self.__update_upstream_channel_metrics(registry)
                 )
-                logs_task = asyncio.create_task(self.__log_based_metrics(registry))
+                logs_task = asyncio.create_task(self.client.modem_event_log())
                 flows_task = asyncio.create_task(self.client.modem_service_flows())
                 registration_task = asyncio.create_task(self.client.modem_registration())
                 update_task = asyncio.create_task(self.client.modem_software_update())
@@ -253,6 +253,7 @@ class Exporter:
                     provisioning_task,
                 )
                 state = state_task.result()
+                self.__log_based_metrics(registry, logs_task.result())
                 service_flows = flows_task.result()
                 registration = registration_task.result()
                 software_update = update_task.result()
@@ -553,7 +554,9 @@ class Exporter:
                 case _:
                     raise ValueError(f"Unknown downstream type {ch.channel_type}")
 
-    async def __log_based_metrics(self, registry: CollectorRegistry) -> None:
+    def __log_based_metrics(
+        self, registry: CollectorRegistry, log_lines: list[EventLogItem]
+    ) -> None:
         """
         Gather metrics from the logs.
 
@@ -584,7 +587,6 @@ class Exporter:
             "modem_log_count", "Number of log messages", ["priority"], registry=registry
         )
 
-        log_lines = await self.client.modem_event_log()
         log_lines = [
             line for line in log_lines if self.include_login_messages or not is_login_message(line)
         ]
