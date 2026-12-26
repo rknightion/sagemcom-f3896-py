@@ -1,6 +1,9 @@
 import asyncio
 from contextlib import asynccontextmanager
+from traceback import format_exception
+from unittest import TestCase
 
+import aiohttp
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
@@ -105,6 +108,74 @@ async def test_unexpected_token_status(expected_status):
                 await client.user_tokens(1, "test")
             else:
                 await client.delete_token(1, "old")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [204, 403], ids=["success", "failure"])
+async def test_session_diagnostics(status):
+    user_id = 314159
+    session_value = "session-fixture-value"
+    response_detail = "response-fixture-value"
+    received = []
+    exception_output = ""
+
+    async def login(_request):
+        return web.json_response(
+            {"created": {"token": session_value, "userLevel": "user", "userId": user_id}}
+        )
+
+    async def delete(request):
+        received.append((request.path, request.headers.get("Authorization")))
+        return web.Response(status=status, reason=response_detail)
+
+    app = web.Application()
+    app.router.add_post("/rest/v1/user/login", login)
+    app.router.add_delete("/rest/v1/user/{user}/token/{token}", delete)
+    async with TestServer(app) as server:
+        url = str(server.make_url("/"))
+        with TestCase().assertLogs("sagemcom_f3896_client.client", "DEBUG") as logs:
+            async with SagemcomModemClient(url, "test") as client:
+                if status == 204:
+                    await client.delete_token(user_id, session_value)
+                else:
+                    with pytest.raises(aiohttp.ClientResponseError) as failure:
+                        await client.delete_token(user_id, session_value)
+                    assert failure.value.status == status
+                    exception_output = repr(failure.value) + "".join(
+                        format_exception(failure.value)
+                    )
+
+    assert (
+        received
+        == [(f"/rest/v1/user/{user_id}/token/{session_value}", f"Bearer {session_value}")] * 2
+    )
+    output = "\n".join(logs.output) + exception_output
+    assert not any(
+        value in output for value in (url.rstrip("/"), session_value, response_detail, str(user_id))
+    ), "Session diagnostics must omit request values"
+    assert "delete session token" in output.lower()
+    assert f"HTTP {status}" in output
+
+
+@pytest.mark.asyncio
+async def test_login_diagnostics():
+    async def invalid_reply(_request):
+        return web.Response(text="response-fixture-value")
+
+    app = web.Application()
+    app.router.add_post("/rest/v1/user/login", invalid_reply)
+    async with TestServer(app) as server:
+        url = str(server.make_url("/"))
+        with TestCase().assertLogs("sagemcom_f3896_client.client", "DEBUG") as logs:
+            async with SagemcomModemClient(url, "test") as client:
+                with pytest.raises(LoginFailedException) as failure:
+                    await client.system_info()
+
+    output = "\n".join(logs.output) + "".join(format_exception(failure.value))
+    assert url.rstrip("/") not in output, "Login diagnostics must omit request values"
+    assert "response-fixture-value" not in output
+    assert "login" in str(failure.value).lower()
+    assert "ContentTypeError" in str(failure.value)
 
 
 def test_build_client_requires_modem_password(monkeypatch):
