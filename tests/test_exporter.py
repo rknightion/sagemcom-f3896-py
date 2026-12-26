@@ -26,6 +26,9 @@ async def test_metrics_keep_previous_values_when_modem_request_times_out(has_pre
     async with TestClient(TestServer(exporter.app)) as client:
         response = await client.get("/metrics", headers={"Accept": "application/openmetrics-text"})
         assert response.status == 200
+        assert response.headers["Content-Type"] == "text/plain; version=1.0.0; charset=utf-8", (
+            "Metrics must declare the Prometheus text format"
+        )
         metrics = await response.text()
         assert metrics.startswith("# HELP "), "Metrics must start with a HELP line"
         lines = metrics.splitlines()
