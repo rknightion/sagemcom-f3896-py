@@ -4,7 +4,8 @@ import os
 import signal
 import time
 import warnings
-from typing import cast
+from collections.abc import Sequence
+from typing import Any, cast
 
 # prometheus_async 25.1.0 has a 'return' in a 'finally' block in its Twisted
 # module, a SyntaxWarning on Python 3.14+. 26.1, our minimum, compiles clean on
@@ -74,6 +75,8 @@ class Exporter:
     port: int
 
     include_login_messages: bool = False
+    metrics_timeout: float = 10.0
+    shutdown_timeout: float = 5.0
 
     modem_downstreams: list[ModemQAMDownstreamChannelResult | ModemOFDMDownstreamChannelResult]
     modem_upstreams: list[ModemATDMAUpstreamChannelResult | ModemOFDMAUpstreamChannelResult]
@@ -83,6 +86,9 @@ class Exporter:
 
     """The registry of metrics from the last fetch."""
     registry: CollectorRegistry = CollectorRegistry()
+
+    """A collection of strong references to in-flight metric update tasks."""
+    active_update_tasks: set[asyncio.Task[None]]
 
     """A collection of storng references to tasks that run in the background that we do not want to be cancelled."""
     background_tasks: set[asyncio.Task]
@@ -95,16 +101,22 @@ class Exporter:
         client: SagemcomModemSessionClient,
         port: int,
         include_login_messages: bool = False,
+        *,
+        metrics_timeout: float = 10.0,
+        shutdown_timeout: float = 5.0,
     ):
         self.client = client
         self.app = web.Application()
         self.port = port
         self.include_login_messages = include_login_messages
+        self.metrics_timeout = metrics_timeout
+        self.shutdown_timeout = shutdown_timeout
 
         self.profile_messages = ProfileMessageStore()
         self.modem_downstreams = []
         self.modem_upstreams = []
         self.previous_logs = set()
+        self.active_update_tasks = set()
         self.background_tasks = set()
 
         self.app.add_routes(
@@ -144,23 +156,55 @@ class Exporter:
             for sig in registered_signals:
                 loop.remove_signal_handler(sig)
             await runner.cleanup()
-            pending = [task for task in self.background_tasks if not task.done()]
+            # Drain active updates before logouts so updates (and any logout they
+            # schedule on completion or cancellation) finish before the session closes.
+            await self._drain_tasks(self.active_update_tasks, timeout=self.shutdown_timeout)
+            await self._drain_tasks(self.background_tasks, timeout=self.shutdown_timeout)
+
+    @staticmethod
+    async def _drain_tasks(tasks: set[asyncio.Task[Any]], timeout: float) -> None:
+        """Wait up to timeout for tasks to finish, then cancel and await any remaining."""
+        pending = [task for task in tasks if not task.done()]
+        if not pending:
+            return
+        done, still_pending = await asyncio.wait(pending, timeout=timeout)
+        for task in done:
+            if not task.cancelled():
+                task.exception()
+        if still_pending:
+            for task in still_pending:
+                task.cancel()
+            await asyncio.gather(*still_pending, return_exceptions=True)
+
+    def _on_update_task_done(self, task: asyncio.Task[None]) -> None:
+        self.active_update_tasks.discard(task)
+        if not task.cancelled():
+            task.exception()
+
+    @staticmethod
+    async def _gather_tasks(tasks: Sequence[asyncio.Task[Any]]) -> None:
+        """Await tasks and cancel-and-await any unfinished siblings on failure or cancellation."""
+        try:
+            await asyncio.gather(*tasks)
+        finally:
+            pending = [task for task in tasks if not task.done()]
+            for task in pending:
+                task.cancel()
             if pending:
-                done, still_pending = await asyncio.wait(pending, timeout=5.0)
-                for task in done:
-                    if not task.cancelled():
-                        task.exception()
-                if still_pending:
-                    for task in still_pending:
-                        task.cancel()
-                    await asyncio.gather(*still_pending, return_exceptions=True)
+                await asyncio.gather(*pending, return_exceptions=True)
+            for task in tasks:
+                if task.done() and not task.cancelled():
+                    task.exception()
 
     async def metrics(self, _request: web.Request) -> web.Response:
         """Gather metrics and return a built response"""
+        update_task = asyncio.create_task(self.update_metrics())
+        update_task.add_done_callback(self._on_update_task_done)
+        self.active_update_tasks.add(update_task)
         try:
-            # update metrics and waith max 10 seconds
-            async with asyncio.timeout(10):
-                await asyncio.shield(self.update_metrics())
+            # update metrics and wait max metrics_timeout seconds
+            async with asyncio.timeout(self.metrics_timeout):
+                await asyncio.shield(update_task)
         except TimeoutError:
             LOG.info("Timeout when updating metrics - using old values")
             MODEM_UPDATE_COUNT.labels(status="timeout").inc()
@@ -262,17 +306,19 @@ class Exporter:
                 update_task = asyncio.create_task(self.client.modem_software_update())
                 mode_task = asyncio.create_task(self.client.modem_mode())
                 provisioning_task = asyncio.create_task(self.client.system_provisioning())
-                await asyncio.gather(
-                    system_info_task,
-                    state_task,
-                    downstream_task,
-                    upstream_task,
-                    logs_task,
-                    flows_task,
-                    registration_task,
-                    update_task,
-                    mode_task,
-                    provisioning_task,
+                await self._gather_tasks(
+                    (
+                        system_info_task,
+                        state_task,
+                        downstream_task,
+                        upstream_task,
+                        logs_task,
+                        flows_task,
+                        registration_task,
+                        update_task,
+                        mode_task,
+                        provisioning_task,
+                    )
                 )
                 system_info = system_info_task.result()
                 state = state_task.result()
@@ -524,9 +570,11 @@ class Exporter:
             registry=registry,
         )
 
-        self.modem_downstreams, primary_downstream = await asyncio.gather(
-            self.client.modem_downstreams(), self.client.modem_primary_downstream()
-        )
+        downstreams_task = asyncio.create_task(self.client.modem_downstreams())
+        primary_task = asyncio.create_task(self.client.modem_primary_downstream())
+        await self._gather_tasks((downstreams_task, primary_task))
+        self.modem_downstreams = downstreams_task.result()
+        primary_downstream = primary_task.result()
 
         for ch in self.modem_downstreams:
             metric_downstream_frequency.labels(

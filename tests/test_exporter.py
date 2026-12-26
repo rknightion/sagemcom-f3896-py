@@ -3,6 +3,7 @@ import datetime
 import os
 import signal
 import sys
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import cast
 from unittest.mock import AsyncMock, Mock
@@ -143,7 +144,13 @@ def _make_fake_modem() -> Mock:
     return modem
 
 
-def _modem_test_app(request_log: list[str], *, require_password: bool = True) -> web.Application:
+def _modem_test_app(
+    request_log: list[str],
+    *,
+    require_password: bool = True,
+    on_state: Callable[[], Awaitable[None]] | None = None,
+    on_logout: Callable[[], Awaitable[None]] | None = None,
+) -> web.Application:
     async def login(request: web.Request) -> web.Response:
         request_log.append(request.path)
         body = await request.json()
@@ -155,6 +162,8 @@ def _modem_test_app(request_log: list[str], *, require_password: bool = True) ->
 
     async def logout(request: web.Request) -> web.Response:
         request_log.append(request.path)
+        if on_logout is not None:
+            await on_logout()
         return web.Response(status=204)
 
     async def system_info(request: web.Request) -> web.Response:
@@ -171,6 +180,8 @@ def _modem_test_app(request_log: list[str], *, require_password: bool = True) ->
 
     async def state(request: web.Request) -> web.Response:
         request_log.append(request.path)
+        if on_state is not None:
+            await on_state()
         return web.json_response(
             {
                 "cablemodem": {
@@ -591,3 +602,78 @@ async def test_exporter_scrape_with_empty_password_skips_login_attempt():
     assert "modem_info{" in text
     assert "software_version" not in text
     assert "hardware_version" not in text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "update_completes_within_drain", [True, False], ids=["completes", "cancelled"]
+)
+async def test_exporter_run_drains_shielded_update_and_logout_on_sigterm(
+    update_completes_within_drain: bool,
+    caplog: pytest.LogCaptureFixture,
+):
+    caplog.set_level("INFO")
+    request_log: list[str] = []
+    state_started = asyncio.Event()
+    release_state = asyncio.Event()
+    logout_completed = asyncio.Event()
+    port = unused_port()
+
+    async def slow_state() -> None:
+        state_started.set()
+        await release_state.wait()
+
+    async def slow_logout() -> None:
+        await asyncio.sleep(0.05)
+        logout_completed.set()
+
+    app = _modem_test_app(request_log, on_state=slow_state, on_logout=slow_logout)
+    async with (
+        TestServer(app) as modem_server,
+        SagemcomModemClient(str(modem_server.make_url("/")), "test-password") as client,
+    ):
+        exporter = Exporter(
+            client,
+            port=port,
+            metrics_timeout=0.05,
+            shutdown_timeout=0.5 if update_completes_within_drain else 0.1,
+        )
+        run_task = asyncio.create_task(exporter.run())
+        try:
+            async with aiohttp.ClientSession() as session:
+                for _ in range(50):
+                    try:
+                        async with session.get(f"http://127.0.0.1:{port}/-/healthy") as resp:
+                            assert resp.status == 200
+                            break
+                    except aiohttp.ClientConnectorError:
+                        await asyncio.sleep(0.02)
+                else:
+                    pytest.fail("Exporter did not start listening on /-/healthy")
+
+                async with session.get(f"http://127.0.0.1:{port}/metrics") as resp:
+                    assert resp.status == 200
+
+            await asyncio.wait_for(state_started.wait(), timeout=1.0)
+            assert not logout_completed.is_set()
+
+            os.kill(os.getpid(), signal.SIGTERM)
+
+            if update_completes_within_drain:
+                await asyncio.sleep(0.05)
+                assert not run_task.done()
+                assert not logout_completed.is_set()
+                release_state.set()
+
+            await asyncio.wait_for(run_task, timeout=2.0)
+
+            assert logout_completed.is_set()
+            assert "/rest/v1/user/1/token/fixture-token" in request_log
+            assert not exporter.active_update_tasks
+            assert not exporter.background_tasks
+            assert "Logout failed" not in caplog.text
+        finally:
+            release_state.set()
+            if not run_task.done():
+                run_task.cancel()
+                await asyncio.gather(run_task, return_exceptions=True)
