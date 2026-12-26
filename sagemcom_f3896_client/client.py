@@ -9,7 +9,7 @@ from typing import Literal
 
 import aiohttp
 
-from sagemcom_f3896_client.exception import LoginFailedException
+from sagemcom_f3896_client.exception import LoginFailedException, UnexpectedStatusException
 
 from .models import (
     EventLogItem,
@@ -46,7 +46,8 @@ UNAUTHORIZED_ENDPOINTS = {
 }
 
 for endpoint in UNAUTHORIZED_ENDPOINTS:
-    assert not endpoint.startswith("/"), "URLs should be relative"
+    if endpoint.startswith("/"):
+        raise ValueError("URLs should be relative")
 
 
 def requires_auth(path: str) -> bool:
@@ -76,18 +77,7 @@ class SagemcomModemSessionClient:
             "Origin": self.base_url,
         }
 
-    #    async def _login(self) -> None:
-    #        payload = {"password": self.password}
-    #        try:
-    #            async with self.__session.post("/rest/v1/user/login", json=payload) as res:
-    #                assert res.status in (200, 201, 204), f"Login failed with {res.status}"
-    #                body = await res.json()
-    #                self.authorization = UserAuthorisationResult.build(body)
-    #        except Exception as e:
-    #            raise LoginFailedException(f"Failed to login to modem at {self.base_url}") from e
-
     async def _login(self) -> UserAuthorisationResult:
-        # DEBUG: See what password is being sent (Careful: this shows in logs!)
         LOG.debug(
             "Attempting login at %s with password length: %s",
             self.base_url,
@@ -99,22 +89,17 @@ class SagemcomModemSessionClient:
             # We use the base_url we know works and strip any trailing slashes
             target_url = f"{self.base_url.rstrip('/')}/rest/v1/user/login"
             async with self.__session.post(target_url, json=payload) as res:
-                #            async with self.__session.post("/rest/v1/user/login", json=payload) as res:
-                # DEBUG: See the exact HTTP status code from the modem
                 LOG.debug("Modem login response status: %s", res.status)
-
-                if res.status != 200:
-                    body_text = await res.text()
-                    LOG.debug("Modem error body: %s", body_text)
-
-                assert res.status in (200, 201, 204), f"Login failed with {res.status}"
+                if res.status not in (200, 201, 204):
+                    raise LoginFailedException(f"Login failed with HTTP status {res.status}")
                 body = await res.json()
                 authorization = UserAuthorisationResult.build(body)
                 self.authorization = authorization
                 LOG.debug("Login successful, token acquired.")
                 return authorization
+        except LoginFailedException:
+            raise
         except Exception as e:
-            # DEBUG: More descriptive error
             LOG.error("Login CRASHED. URL: %s, Error: %s", self.base_url, str(e))
             raise LoginFailedException(f"Failed to login to modem at {self.base_url}") from e
 
@@ -125,7 +110,8 @@ class SagemcomModemSessionClient:
             {"password": password},
             disable_auth=True,
         ) as res:
-            assert res.status == 201
+            if res.status != 201:
+                raise UnexpectedStatusException(201, res.status)
             result = UserTokenResult.build(await res.json())
             if self.authorization and self.authorization.user_id == user_id:
                 self.authorization.token = result.token
@@ -133,7 +119,8 @@ class SagemcomModemSessionClient:
 
     async def delete_token(self, user_id, token) -> None:
         async with self.__request("DELETE", f"/rest/v1/user/{user_id}/token/{token}") as res:
-            assert res.status == 204
+            if res.status != 204:
+                raise UnexpectedStatusException(204, res.status)
 
     async def _logout(self) -> None:
         async with self.__login_semaphore:
