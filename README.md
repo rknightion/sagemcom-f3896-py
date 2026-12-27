@@ -28,11 +28,21 @@ flowchart LR
 
 The client queries unauthenticated endpoints directly and opens a short-lived authenticated session only when an endpoint requires login (see `UNAUTHORIZED_ENDPOINTS` in [client.py](sagemcom_f3896_client/client.py)). Because the modem serves HTTPS with a self-signed certificate, TLS certificate verification is disabled for modem connections.
 
+## Compatibility
+
+| Router model | Provider(s) | Notes |
+| --- | --- | --- |
+| SmartWifi modem (black, F3896-LG) | Ziggo (NL) | Primary development and testing target |
+
+Other ISP deployments of the Sagemcom F3896 DOCSIS 3.1 platform exposing the same `/rest/v1/` API may also work.
+
 ## Quick start
 
 ### Docker Compose
 
-Run the Prometheus exporter from GHCR on port `8080`:
+Use the container to monitor the modem with Prometheus and Grafana. Run it on a host that
+can reach the modem's web interface. Set `MODEM_URL` to that interface and use its login
+password for metrics that require authentication.
 
 ```yaml
 services:
@@ -55,7 +65,8 @@ Scrape `http://<exporter-host>:8080/metrics` from Prometheus, open `http://<expo
 
 ### Local checkout with uv
 
-Requires Python `>=3.15` and [uv](https://docs.astral.sh/uv/):
+Use the Python package or run the CLI from a local checkout to inspect modem status and signal
+levels on demand. Requires Python `>=3.15` and [uv](https://docs.astral.sh/uv/):
 
 ```sh
 uv sync --locked
@@ -103,14 +114,6 @@ Run via `uv run --locked f3896-cli [OPTIONS] <command>` or `uv run --locked pyth
 | `service-flows` | Displays configured downstream and upstream DOCSIS service flows |
 | `logs` | Prints recent event log entries (`--limit`, `--dump-json`, `--dump-bbcode`, `--remove-mac` / `--print-mac`) |
 | `reboot` | Reboots the modem and polls `/rest/v1/echo` until it responds again (drops internet connectivity until the modem reconnects) |
-
-## Compatibility
-
-| Router model | Provider(s) | Notes |
-| --- | --- | --- |
-| SmartWifi modem (black, F3896-LG) | Ziggo (NL) | Primary development and testing target |
-
-Other ISP deployments of the Sagemcom F3896 DOCSIS 3.1 platform exposing the same `/rest/v1/` API may also work.
 
 ## Additional modem endpoints
 
