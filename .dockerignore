@@ -12,11 +12,9 @@ htmlcov
 dist
 build
 *.egg-info
-.flake8
 .pre-commit-config.yaml
 .gitignore
 .dockerignore
 CHANGELOG.md
-MANIFEST.in
 nodemon.json
 CLAUDE.md
