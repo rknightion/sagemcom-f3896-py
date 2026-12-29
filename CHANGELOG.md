@@ -6,6 +6,24 @@
   * Improved tests of channel profile store.
   * **removed `modem_downstream_errors` and `modem_upstream_timeouts`.
 
+## [0.9.0](https://github.com/rknightion/sagemcom-f3896-py/compare/v0.8.3...v0.9.0) (2026-12-29)
+
+
+### Features
+
+* expose the result of the last modem scrape ([#385](https://github.com/rknightion/sagemcom-f3896-py/issues/385)) ([5bb8f62](https://github.com/rknightion/sagemcom-f3896-py/commit/5bb8f62d6898982033ba76e26e5d3f989056e77b))
+
+
+### Documentation
+
+* clarify modem compatibility and quick start ([#373](https://github.com/rknightion/sagemcom-f3896-py/issues/373)) ([2a8afbd](https://github.com/rknightion/sagemcom-f3896-py/commit/2a8afbd3d397a50b1e1bf10d9f2a3f098fc31adb))
+
+
+### Build & CI
+
+* **release:** dispatch release-please after auto-merge ([#369](https://github.com/rknightion/sagemcom-f3896-py/issues/369)) ([d0f2ab1](https://github.com/rknightion/sagemcom-f3896-py/commit/d0f2ab12cf9f4fb764a040babaa87a0275569827))
+* scope CodeQL and Docker Security triggers to relevant paths ([#382](https://github.com/rknightion/sagemcom-f3896-py/issues/382)) ([f132767](https://github.com/rknightion/sagemcom-f3896-py/commit/f1327679b376949ff7ee46247d04ce9abfba0cb7))
+
 ## [0.8.3](https://github.com/rknightion/sagemcom-f3896-py/compare/v0.8.2...v0.8.3) (2026-12-26)
 
 
