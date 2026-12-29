@@ -2,6 +2,18 @@ name: Docker Security
 on:
   push:
     branches: [main]
+    paths:
+      - 'Dockerfile*'
+      - '**/Dockerfile*'
+      - '**/*.dockerfile'
+      - '.dockerignore'
+      - '.github/workflows/docker-security.yml'
+      - '**/*.py'
+      - 'pyproject.toml'
+      - 'uv.lock'
+      - '**/requirements*.txt'
+      - 'README.md'
+      - 'sagemcom_f3896_client/**'
   schedule:
     - cron: '59 5 * * 4'
   workflow_dispatch:
