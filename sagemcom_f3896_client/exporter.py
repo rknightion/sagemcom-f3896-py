@@ -61,6 +61,7 @@ MODEM_UPDATE_COUNT = Counter(
 MODEM_LAST_UPDATE = Gauge(
     "modem_last_update", "Timestamp of the last update from the modem.", ["status"]
 )
+MODEM_UP = Gauge("modem_up", "1 if the last modem metrics update succeeded, 0 otherwise.")
 
 
 class MetricUpdateFailedException(Exception):
@@ -209,6 +210,9 @@ class Exporter:
             LOG.info("Timeout when updating metrics - using old values")
             MODEM_UPDATE_COUNT.labels(status="timeout").inc()
             MODEM_LAST_UPDATE.labels(status="timeout").set_to_current_time()
+            # If the shielded update has already finished, keep its result.
+            if not update_task.done():
+                MODEM_UP.set(0)
         except MetricUpdateFailedException:
             pass
 
@@ -384,6 +388,7 @@ class Exporter:
                 MODEM_LAST_UPDATE.labels(status="success").set_to_current_time()
 
                 self.registry = registry
+                MODEM_UP.set(1)
             except (
                 TimeoutError,
                 aiohttp.ClientResponseError,
@@ -392,11 +397,13 @@ class Exporter:
                 LOG.exception("Failed to gather metrics")
                 MODEM_UPDATE_COUNT.labels(status="failed").inc()
                 MODEM_LAST_UPDATE.labels(status="failed").set_to_current_time()
+                MODEM_UP.set(0)
 
                 raise MetricUpdateFailedException() from e
             except LoginFailedException as e:
                 MODEM_UPDATE_COUNT.labels(status="login_failed").inc()
                 MODEM_LAST_UPDATE.labels(status="login_failed").set_to_current_time()
+                MODEM_UP.set(0)
 
                 raise MetricUpdateFailedException() from e
             finally:
@@ -407,16 +414,16 @@ class Exporter:
                 self.background_tasks.add(task)
 
     async def __fetch_system_info(self) -> SystemInfoResult | None:
-        # system_info requires auth and may fail without a password
+        # An unconfigured password is not a failed login attempt.
         try:
             return await self.client.system_info()
-        except (
-            aiohttp.ClientResponseError,
-            LoginFailedException,
-            AssertionError,
-        ):
-            LOG.debug("system_info unavailable (requires auth), skipping")
-            return None
+        except LoginFailedException:
+            if self.client.password:
+                raise
+        except aiohttp.ClientResponseError, AssertionError:
+            pass
+        LOG.debug("system_info unavailable (requires auth), skipping")
+        return None
 
     async def __update_upstream_channel_metrics(self, registry: CollectorRegistry):
         metric_upstream_frequency = Gauge(
