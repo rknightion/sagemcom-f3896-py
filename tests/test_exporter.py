@@ -147,14 +147,13 @@ def _make_fake_modem() -> Mock:
 def _modem_test_app(
     request_log: list[str],
     *,
-    require_password: bool = True,
     on_state: Callable[[], Awaitable[None]] | None = None,
     on_logout: Callable[[], Awaitable[None]] | None = None,
 ) -> web.Application:
     async def login(request: web.Request) -> web.Response:
         request_log.append(request.path)
         body = await request.json()
-        if require_password and not body.get("password"):
+        if body.get("password") != "test-password":
             return web.Response(status=401)
         return web.json_response(
             {"created": {"token": "fixture-token", "userLevel": "user", "userId": 1}}
@@ -319,6 +318,7 @@ async def test_metrics_keep_previous_values_when_modem_request_times_out(has_pre
         assert metrics.startswith("# HELP "), "Metrics must start with a HELP line"
         lines = metrics.splitlines()
         assert "# EOF" not in lines
+        assert "modem_up 0.0" in lines
         if has_previous_scrape:
             assert "# HELP modem_uptime Uptime" in lines
             assert "# TYPE modem_uptime gauge" in lines
@@ -329,6 +329,49 @@ async def test_metrics_keep_previous_values_when_modem_request_times_out(has_pre
         ) in lines
         assert "# TYPE modem_update_total counter" in lines
         assert f'modem_update_total{{status="failed"}} {failed_before + 1}' in lines
+
+
+@pytest.mark.asyncio
+async def test_modem_up_for_busy_and_timed_out_scrapes():
+    modem = _make_fake_modem()
+    exporter = Exporter(cast(SagemcomModemSessionClient, modem), port=0)
+    state_started = asyncio.Event()
+    release_state = asyncio.Event()
+
+    async def slow_state():
+        state_started.set()
+        await release_state.wait()
+        return _sample_state()
+
+    async with TestClient(TestServer(exporter.app)) as client:
+        response = await client.get("/metrics")
+        assert response.status == 200
+        assert "modem_up 1.0" in (await response.text()).splitlines()
+
+        modem.system_state.side_effect = slow_state
+        update = asyncio.create_task(exporter.update_metrics())
+        try:
+            await asyncio.wait_for(state_started.wait(), timeout=2)
+            response = await client.get("/metrics")
+            assert response.status == 200
+            assert "modem_up 1.0" in (await response.text()).splitlines()
+        finally:
+            release_state.set()
+            await asyncio.wait_for(update, timeout=2)
+
+        release_state.clear()
+        exporter.metrics_timeout = 0
+        try:
+            response = await client.get("/metrics")
+            assert response.status == 200
+            lines = (await response.text()).splitlines()
+            assert "modem_up 0.0" in lines
+            assert "modem_uptime 1200.0" in lines
+        finally:
+            release_state.set()
+            await asyncio.wait_for(asyncio.gather(*exporter.active_update_tasks), timeout=2)
+
+    assert REGISTRY.get_sample_value("modem_up") == 1
 
 
 @pytest.mark.asyncio
@@ -399,6 +442,7 @@ async def test_failed_scrape_keeps_profile_messages_and_previous_logs_intact():
     exporter.registry = CollectorRegistry()
 
     await exporter.update_metrics()
+    assert REGISTRY.get_sample_value("modem_up") == 1
     assert len(exporter.profile_messages) == 1
     assert exporter.previous_logs == {initial_log}
 
@@ -419,6 +463,7 @@ async def test_failed_scrape_keeps_profile_messages_and_previous_logs_intact():
     with pytest.raises(MetricUpdateFailedException):
         await exporter.update_metrics()
 
+    assert REGISTRY.get_sample_value("modem_up") == 0
     assert len(exporter.profile_messages) == 1
     assert exporter.previous_logs == {initial_log}
 
@@ -599,9 +644,35 @@ async def test_exporter_scrape_with_empty_password_skips_login_attempt():
     assert "/rest/v1/user/login" not in request_log
     assert "/rest/v1/system/info" not in request_log
     assert "/rest/v1/cablemodem/state_" in request_log
+    assert "modem_up 1.0" in text.splitlines()
     assert "modem_info{" in text
     assert "software_version" not in text
     assert "hardware_version" not in text
+
+
+@pytest.mark.asyncio
+async def test_modem_up_is_zero_after_login_rejection_and_cached_metrics_remain():
+    request_log: list[str] = []
+    async with (
+        TestServer(_modem_test_app(request_log)) as modem_server,
+        SagemcomModemClient(str(modem_server.make_url("/")), "test-password") as client,
+    ):
+        exporter = Exporter(client, port=0)
+        async with TestClient(TestServer(exporter.app)) as http_client:
+            response = await http_client.get("/metrics")
+            assert response.status == 200
+            assert "modem_up 1.0" in (await response.text()).splitlines()
+            await asyncio.gather(*exporter.background_tasks)
+
+            client.password = "rejected-password"
+            response = await http_client.get("/metrics")
+            assert response.status == 200
+            text = await response.text()
+            await asyncio.gather(*exporter.background_tasks)
+
+    assert request_log.count("/rest/v1/user/login") == 2
+    assert "modem_up 0.0" in text.splitlines()
+    assert 'software_version="1.0.0"' in text
 
 
 @pytest.mark.asyncio
