@@ -6,6 +6,13 @@
   * Improved tests of channel profile store.
   * **removed `modem_downstream_errors` and `modem_upstream_timeouts`.
 
+## [0.9.1](https://github.com/rknightion/sagemcom-f3896-py/compare/v0.9.0...v0.9.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* resolve modem settings at exporter invocation ([#390](https://github.com/rknightion/sagemcom-f3896-py/issues/390)) ([0c13ab8](https://github.com/rknightion/sagemcom-f3896-py/commit/0c13ab8b3688b0cddf7b8b9a6c2b043bbf6aeda9))
+
 ## [0.9.0](https://github.com/rknightion/sagemcom-f3896-py/compare/v0.8.3...v0.9.0) (2026-12-29)
 
 
