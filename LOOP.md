@@ -1,7 +1,7 @@
 # Loop: sagemcom-f3896-py
 tier: guarded
 gate: just check
-ci-required: ci-success
+ci-required: ci-success, pr-metadata-success
 grafana-stack: none
 tracker: github
 landing: pr

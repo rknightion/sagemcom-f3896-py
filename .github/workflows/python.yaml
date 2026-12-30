@@ -81,8 +81,8 @@ jobs:
     with:
       enforce: true
 
-  # Single required status check (the branch ruleset requires only this). if: always() + an explicit
-  # failure check so a failed/cancelled leg fails the gate. Renovate automerge waits for this to go green.
+  # Required status check for this workflow (alongside pr-metadata-success from pr-metadata.yml).
+  # if: always() + an explicit failure check so a failed/cancelled leg fails the gate. Renovate automerge waits for this to go green.
   ci-success:
     name: ci-success
     runs-on: ubuntu-latest
