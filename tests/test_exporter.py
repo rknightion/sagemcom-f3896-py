@@ -1,10 +1,13 @@
 import asyncio
 import datetime
+import json
 import os
 import signal
+import subprocess
 import sys
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from textwrap import dedent
 from typing import cast
 from unittest.mock import AsyncMock, Mock
 
@@ -579,6 +582,62 @@ async def test_exporter_process_serves_healthy_and_exits_zero_on_sigterm():
             if proc.returncode is None:
                 proc.kill()
                 await proc.wait()
+
+
+@pytest.mark.parametrize(
+    ("import_env", "invoke_env", "expected_url", "expected_password"),
+    [
+        ({"MODEM_URL": ""}, {}, "https://192.168.100.1", ""),
+        (
+            {},
+            {"MODEM_URL": "https://modem.example", "MODEM_PASSWORD": "test-password"},
+            "https://modem.example",
+            "test-password",
+        ),
+    ],
+    ids=["empty-url", "late-env"],
+)
+def test_exporter_command_resolves_modem_environment(
+    import_env, invoke_env, expected_url, expected_password
+):
+    # Use a fresh process for import-time configuration without re-registering metrics.
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            dedent("""\
+                import json
+                import sys
+                from unittest.mock import AsyncMock, Mock, patch
+
+                from click.testing import CliRunner
+
+                client = Mock(return_value=AsyncMock())
+                with (
+                    patch("sagemcom_f3896_client.SagemcomModemClient", client),
+                    patch("sagemcom_f3896_client.client.SagemcomModemClient", client),
+                ):
+                    from sagemcom_f3896_client import exporter
+
+                    with patch.object(exporter.Exporter, "run", new_callable=AsyncMock):
+                        result = CliRunner().invoke(
+                            exporter.main, env=json.loads(sys.argv[1]), catch_exceptions=False
+                        )
+                    assert result.exit_code == 0, result.output
+                    client.assert_called_once_with(*sys.argv[2:])
+                """),
+            json.dumps(invoke_env),
+            expected_url,
+            expected_password,
+        ],
+        cwd=REPO_ROOT,
+        env=import_env,
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 def test_dockerfile_defines_healthcheck():

@@ -1,6 +1,5 @@
 import asyncio
 import logging
-import os
 import signal
 import time
 import warnings
@@ -28,7 +27,7 @@ from prometheus_client import (
 )
 
 from sagemcom_f3896_client import templates
-from sagemcom_f3896_client.client import SagemcomModemClient, SagemcomModemSessionClient
+from sagemcom_f3896_client.client import SagemcomModemSessionClient
 from sagemcom_f3896_client.exception import LoginFailedException
 from sagemcom_f3896_client.log_parser import (
     CMStatusMessageOFDM,
@@ -46,6 +45,7 @@ from sagemcom_f3896_client.models import (
     SystemInfoResult,
 )
 from sagemcom_f3896_client.profile_messages import ProfileMessageStore
+from sagemcom_f3896_client.util import build_client
 
 LOG = logging.getLogger(__name__)
 MODEM_LOG = logging.getLogger("modem.eventlog")
@@ -770,17 +770,21 @@ class Exporter:
 @click.option(
     "-u",
     "--base-url",
-    default=os.environ.get("MODEM_URL", "https://192.168.100.1"),
+    envvar="MODEM_URL",
+    default=None,
     help="URL to modem - default from MODEM_URL",
 )
 @click.option("--include-login-messages", is_flag=True, default=False)
 @click.option("-p", "--port", default=8080, help="Port to listen on")
 @click.option(
     "--password",
-    default=os.environ.get("MODEM_PASSWORD", ""),
+    envvar="MODEM_PASSWORD",
+    default=None,
     help="Password - default from MODEM_PASSWORD",
 )
-def main(verbose, port: int, password: str, base_url: str, include_login_messages: bool):
+def main(
+    verbose, port: int, password: str | None, base_url: str | None, include_login_messages: bool
+):
     asyncio.run(
         async_main(
             verbose,
@@ -793,14 +797,14 @@ def main(verbose, port: int, password: str, base_url: str, include_login_message
 
 
 async def async_main(
-    verbose, port: int, password: str, base_url: str, include_login_messages: bool
+    verbose, port: int, password: str | None, base_url: str | None, include_login_messages: bool
 ):
     if verbose > 0:
         import logging
 
         logging.basicConfig(level=logging.DEBUG)
 
-    async with SagemcomModemClient(base_url, password) as client:
+    async with build_client(base_url=base_url, password=password, require_password=False) as client:
         exporter = Exporter(client, port, include_login_messages=include_login_messages)
         await exporter.run()
 
