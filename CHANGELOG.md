@@ -6,6 +6,14 @@
   * Improved tests of channel profile store.
   * **removed `modem_downstream_errors` and `modem_upstream_timeouts`.
 
+## [0.9.2](https://github.com/rknightion/sagemcom-f3896-py/compare/v0.9.1...v0.9.2) (2027-01-02)
+
+
+### Build & CI
+
+* combine small PR checks via rknightion/.github v1.72.0 ([#397](https://github.com/rknightion/sagemcom-f3896-py/issues/397)) ([eb90c48](https://github.com/rknightion/sagemcom-f3896-py/commit/eb90c4895022fe84d769633fa908cf3e33ff0657))
+* publish release candidates only after the image succeeds ([#393](https://github.com/rknightion/sagemcom-f3896-py/issues/393)) ([a8f5a32](https://github.com/rknightion/sagemcom-f3896-py/commit/a8f5a32d848fcc0ec6cc9058c186a69a9caad4e5))
+
 ## [0.9.1](https://github.com/rknightion/sagemcom-f3896-py/compare/v0.9.0...v0.9.1) (2026-12-30)
 
 
